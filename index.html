@@ -45,15 +45,15 @@ section{padding:26px 22px 0}
 h2{font-size:17px;font-weight:600;margin:0 0 10px}
 .next{font-size:17px;padding-top:22px}
 .next b{font-weight:600;border-bottom:3px solid #b9d68a;white-space:nowrap}
+.next .nb{display:inline-block}
 .next small{font-size:14px;color:var(--soft);margin-left:8px;white-space:nowrap}
-.next p{margin:8px 0 0;font-size:15px;color:var(--soft)}
 
 .week{list-style:none;margin:0;padding:0}
 .week li{display:grid;grid-template-columns:74px 106px 1fr;align-items:center;gap:10px;padding:9px 0;border-top:1px solid var(--line)}
 .week .d{font-size:16px}
 .week .d i{font-style:normal;color:var(--soft);font-size:14px;margin-left:4px}
 .tag{font-size:14px;line-height:1.3;padding:5px 0;border-radius:99px;text-align:center;font-weight:600}
-.l0{color:var(--soft);background:#f0f4e6;font-weight:400}
+.l0{color:#33553d;background:#e4edd3;font-weight:400}
 .l1{background:#f8e79a;color:#4b4310}
 .l2{background:var(--deep);color:#fff}
 .lx{color:var(--soft);border:1px dashed #a9b9a4;font-weight:400}
@@ -62,7 +62,7 @@ h2{font-size:17px;font-weight:600;margin:0 0 10px}
 .week .ref+li{border-top:0}
 
 .rec{display:grid;grid-template-columns:repeat(3,1fr);gap:10px}
-.rec button{min-height:56px;border:1.5px solid #bfd1b4;border-radius:18px;background:var(--card);font-size:16px}
+.rec button{min-height:56px;border:1.5px solid #bfd1b4;border-radius:18px;background:var(--card);font-size:16px;padding:0 4px}
 .rec button[aria-pressed="true"]{background:var(--leaf);border-color:var(--leaf);color:#fff;font-weight:600}
 .days{display:flex;gap:6px;margin:0 0 10px}
 .days button{border:0;background:none;padding:10px 14px;border-radius:99px;font-size:15px;color:var(--soft)}
@@ -96,12 +96,12 @@ svg text{font-size:12px;fill:var(--soft);font-family:inherit}
   :root{--ground:#16211a;--card:#1f2d24;--ink:#e3ecd9;--soft:#a5b7a3;--line:#2e4035;--leaf:#5c9a5a;--deep:#cfe0c4;
     --tint0:#b9c7a4;--tint1:#cdc389;--tint2:#9db89f;--rain:#7bb6cb}
   .hero{color:#1d3a28;--deep:#1d3a28}
-  .l0{background:#243329}.l1{background:#cdb95a;color:#2b2608}.l2{background:#a9cf9c;color:#16301f}
+  .l0{background:#2c4033;color:#d3e0cc}.l1{background:#cdb95a;color:#2b2608}.l2{background:#a9cf9c;color:#16301f}
   .rec button,.acts button,.seg button,.retry{border-color:#48604f}
   .rec button[aria-pressed="true"],.seg button[aria-pressed="true"]{color:#0f1d13}
   .days button[aria-pressed="true"],.hint{background:#2b3d2c}
 }
-@media (max-width:350px){.level{font-size:35px}.week li{grid-template-columns:66px 96px 1fr}}
+@media (max-width:350px){.level{font-size:35px}.rec{gap:7px}.rec button{font-size:14px}.week li{grid-template-columns:66px 96px 1fr}}
 </style>
 </head>
 <body data-lv="0">
@@ -127,7 +127,7 @@ svg text{font-size:12px;fill:var(--soft);font-family:inherit}
   <section>
     <h2>体調の記録</h2>
     <div class="days"><button data-day="0" aria-pressed="true">今日</button><button data-day="1" aria-pressed="false">昨日</button></div>
-    <div class="rec" id="rec"><button data-v="0">平気</button><button data-v="1">すこし</button><button data-v="2">つらい</button></div>
+    <div class="rec" id="rec"><button data-v="0">平気</button><button data-v="1">すこしつらい</button><button data-v="2">つらい</button></div>
     <p class="note" id="recNote">つけたい日だけで大丈夫です。もう一度押すと消えます。</p>
   </section>
 
@@ -141,7 +141,7 @@ svg text{font-size:12px;fill:var(--soft);font-family:inherit}
     <summary>記録のまとめ</summary>
     <div class="body">
       <div id="trend"></div>
-      <div class="acts"><button id="send">記録を送る</button><button id="save">控えを保存</button><button id="load">控えから戻す</button></div>
+      <div class="acts"><button id="send">記録を送る</button><button id="save">バックアップを保存</button><button id="load">バックアップから戻す</button></div>
       <input type="file" id="file" accept=".json,application/json" hidden>
       <p class="note" id="msg" role="status">記録はこのスマホの中だけにあります。「記録を送る」を押した時だけ、送る相手を選べます。</p>
     </div>
@@ -163,7 +163,7 @@ svg text{font-size:12px;fill:var(--soft);font-family:inherit}
 <script>
 "use strict";
 const API="https://api.open-meteo.com/v1/forecast?latitude=34.65&longitude=135.53&hourly=pressure_msl,precipitation&timezone=Asia%2FTokyo&past_days=2&forecast_days=8";
-const LV=["おだやか","すこし注意","注意"],FEEL=["平気","すこし","つらい"],WD="日月火水木金土";
+const LV=["おだやか","すこし注意","注意"],FEEL=["平気","すこしつらい","つらい"],WD="日月火水木金土";
 const $=id=>document.getElementById(id);
 const store={get(k,d){try{const v=localStorage.getItem(k);return v==null?d:JSON.parse(v)}catch(e){return d}},
   set(k,v){try{localStorage.setItem(k,JSON.stringify(v));return true}catch(e){return false}}};
@@ -232,7 +232,7 @@ function render(){
 function week(){
   const ul=$("week");ul.replaceChildren();$("weekBox").hidden=$("next").hidden=!data;
   if(!data)return;
-  let nx=null,big=null;
+  let nx=null;
   for(let n=1;n<=7;n++){
     const k=dayKey(n),t=D(k),x=dayOf(k);
     if(n===4)ul.append(el("li","ref","ここから先は参考です"));
@@ -240,13 +240,11 @@ function week(){
     li.append(d,el("span","tag "+(x?"l"+x.lv:"lx"),x?LV[x.lv]:"データ不足"),el("span","r",x?reasons(x).join("、"):""));
     ul.append(li);
     if(x&&x.lv>0&&!nx)nx={n,t,x};
-    if(x&&x.lv===2&&!big)big={n,t,x};
   }
   const N=$("next");N.replaceChildren();
   const nm=q=>(q.n===1?"明日":`${q.t.m}月${q.t.d}日（${q.t.w}）`),ref=q=>q.n>3?"・参考":"";
   if(nx){
-    N.append("次に気をつけたい日は ",el("b","",nm(nx)),el("small","",`${LV[nx.x.lv]}${ref(nx)}`));
-    if(big&&big!==nx&&big.n!==nx.n)N.append(el("p","",`「注意」の日は ${nm(big)}${ref(big)}`));
+    const g=el("span","nb");g.append(el("b","",nm(nx)),el("small","",`${LV[nx.x.lv]}${ref(nx)}`));N.append("次に気をつけたい日は ",g);
   }
   else N.append("この先1週間、気をつけたい日はなさそうです");
 }
@@ -286,7 +284,7 @@ function trend(){
   if(!all.length){box.append(el("p","","まだ記録はありません。"));return}
   if(a.length<10){box.append(el("p","",`記録は${all.length}件です。10件たまると、雨の日とのつながりをここに出します。`));return}
   const line=(name,g)=>{if(!g.length)return;const bad=g.filter(r=>r.v>0).length;
-    box.append(el("p","",`${name}：${g.length}件のうち「すこし」「つらい」が${bad}件`))};
+    box.append(el("p","",`${name}：${g.length}件のうち、つらさがあった日は${bad}件`))};
   line("雨の日",a.filter(r=>r.rain>=1));line("雨でない日",a.filter(r=>r.rain<1));
   line("気圧が5hPa以上さがった日",a.filter(r=>r.drop>=5));
   if(a.length<30)box.append(el("p","note","まだ件数が少ないので、おおまかな様子として見てください。"));
@@ -305,7 +303,7 @@ async function save(){
   const name=`soranomeyasu-${dayKey(0)}.json`,body=JSON.stringify({app:"soranomeyasu",recs}),f=new File([body],name,{type:"application/json"});
   try{
     if(navigator.canShare&&navigator.canShare({files:[f]})){await navigator.share({files:[f]});return}
-    const u=URL.createObjectURL(f),l=el("a");l.href=u;l.download=name;l.click();setTimeout(()=>URL.revokeObjectURL(u),4000);say("控えを保存しました。");
+    const u=URL.createObjectURL(f),l=el("a");l.href=u;l.download=name;l.click();setTimeout(()=>URL.revokeObjectURL(u),4000);say("バックアップを保存しました。");
   }catch(e){if(e.name!=="AbortError")say("保存できませんでした。もう一度お試しください。")}
 }
 async function load(f){
@@ -315,7 +313,7 @@ async function load(f){
       if(!/^\d{4}-\d\d-\d\d$/.test(k)||![0,1,2].includes(r.v)||recs[k])continue;
       recs[k]={v:r.v};for(const q of["rain","drop"])if(typeof r[q]==="number")recs[k][q]=r[q];n++}
     store.set("sorame.recs",recs);render();say(`${n}件の記録を戻しました。もとからある記録はそのままです。`);
-  }catch(e){say("このファイルは読み込めませんでした。「控えを保存」で作ったファイルを選んでください。")}
+  }catch(e){say("このファイルは読み込めませんでした。「バックアップを保存」で作ったファイルを選んでください。")}
 }
 async function refresh(){
   if(busy)return;busy=true;if(!data)render();
