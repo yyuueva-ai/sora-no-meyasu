@@ -85,6 +85,12 @@ svg text{font-size:12px;fill:var(--soft);font-family:inherit}
 .acts button,.seg button,.retry{border:1.5px solid #bfd1b4;background:var(--card);border-radius:99px;padding:10px 16px;font-size:15px;min-height:44px}
 .seg{display:flex;gap:8px;flex-wrap:wrap}
 .seg button[aria-pressed="true"]{background:var(--leaf);border-color:var(--leaf);color:#fff}
+.word{margin:0;font-size:17px;line-height:1.75;white-space:pre-wrap;overflow-wrap:anywhere}
+.play{display:inline-flex;align-items:center;gap:9px;margin-top:12px;border:1.5px solid #bfd1b4;background:var(--card);border-radius:99px;padding:9px 18px 9px 15px;font-size:15px;min-height:44px}
+.play::before{content:"";width:0;height:0;border:solid transparent;border-width:7px 0 7px 11px;border-left-color:var(--leaf)}
+.play.on::before{width:11px;height:12px;border:0;background:var(--leaf);border-radius:2px}
+.field{width:100%;font:inherit;font-size:16px;color:var(--ink);background:var(--card);border:1.5px solid #bfd1b4;border-radius:14px;padding:11px 14px;min-height:46px}
+.field:focus-visible{outline:3px solid var(--leaf);outline-offset:1px}
 .hint{margin:20px 22px 26px;padding:14px 16px;background:#e8f1d8;border-radius:18px;font-size:15px}
 .hint p{margin:0}
 .retry{margin-top:14px;color:var(--ink)}
@@ -97,7 +103,7 @@ svg text{font-size:12px;fill:var(--soft);font-family:inherit}
     --tint0:#b9c7a4;--tint1:#cdc389;--tint2:#9db89f;--rain:#7bb6cb}
   .hero{color:#1d3a28;--deep:#1d3a28}
   .l0{background:#2c4033;color:#d3e0cc}.l1{background:#cdb95a;color:#2b2608}.l2{background:#a9cf9c;color:#16301f}
-  .rec button,.acts button,.seg button,.retry{border-color:#48604f}
+  .rec button,.acts button,.seg button,.retry,.play,.field{border-color:#48604f}
   .rec button[aria-pressed="true"],.seg button[aria-pressed="true"]{color:#0f1d13}
   .days button[aria-pressed="true"],.hint{background:#2b3d2c}
 }
@@ -131,6 +137,12 @@ svg text{font-size:12px;fill:var(--soft);font-family:inherit}
     <p class="note" id="recNote">つけたい日だけで大丈夫です。もう一度押すと消えます。</p>
   </section>
 
+  <section id="wordBox" hidden>
+    <h2>今日のひとこと</h2>
+    <p class="word" id="word"></p>
+    <button class="play" id="play" hidden>声を聞く</button>
+  </section>
+
   <div class="hint" id="hint" hidden><p>ホーム画面に追加してから記録を始めてください。Safariの共有ボタンから「ホーム画面に追加」を選びます。</p></div>
 
   <details id="gBox" hidden>
@@ -144,6 +156,15 @@ svg text{font-size:12px;fill:var(--soft);font-family:inherit}
       <div class="acts"><button id="send">記録を送る</button><button id="save">バックアップを保存</button><button id="load">バックアップから戻す</button></div>
       <input type="file" id="file" accept=".json,application/json" hidden>
       <p class="note" id="msg" role="status">記録はこのスマホの中だけにあります。「記録を送る」を押した時だけ、送る相手を選べます。</p>
+    </div>
+  </details>
+  <details>
+    <summary>ひとことの設定</summary>
+    <div class="body">
+      <p>合言葉を入れると、今日のひとことが出ます。最初の一度だけで大丈夫です。</p>
+      <input class="field" id="pass" type="text" aria-label="合言葉" placeholder="合言葉を貼り付け" autocomplete="off" autocapitalize="none" autocorrect="off" spellcheck="false">
+      <div class="acts"><button id="passSet">合言葉を入れる</button><button id="passDel" hidden>ひとことを出さない</button></div>
+      <p class="note" id="passMsg" role="status"></p>
     </div>
   </details>
   <details>
@@ -315,6 +336,61 @@ async function load(f){
     store.set("sorame.recs",recs);render();say(`${n}件の記録を戻しました。もとからある記録はそのままです。`);
   }catch(e){say("このファイルは読み込めませんでした。「バックアップを保存」で作ったファイルを選んでください。")}
 }
+/* 今日のひとこと。暗号化された箱 msg/box.json を合言葉で開く。読んだかどうかはどこにも送らない */
+const b64=x=>Uint8Array.from(atob(x),c=>c.charCodeAt(0)),u64=x=>btoa(String.fromCharCode(...x));
+let wordRun=0,voice=null,voiceId=null;
+async function wordKey(w,salt){
+  if(!w.key||w.salt!==salt){
+    const m=await crypto.subtle.importKey("raw",new TextEncoder().encode(w.pass),"PBKDF2",false,["deriveBits"]);
+    w.key=u64(new Uint8Array(await crypto.subtle.deriveBits({name:"PBKDF2",hash:"SHA-256",salt:b64(salt),iterations:200000},m,256)));w.salt=salt;
+  }
+  return crypto.subtle.importKey("raw",b64(w.key),"AES-GCM",false,["decrypt"]);
+}
+const unseal=(k,a)=>crypto.subtle.decrypt({name:"AES-GCM",iv:a.slice(0,12)},k,a.slice(12));
+function pickWord(o){
+  const k=dayKey(0),d=o.days&&o.days[k];if(d)return d;
+  const st=(o.stock||[]);if(!st.length)return null;
+  /* 入れ忘れの日は作り置きを上から順に。同じ日は同じものを出す */
+  const m=store.get("sorame.stock",{seen:[]});let x=m.day===k&&st.find(q=>q.id===m.id);
+  if(!x){x=st.find(q=>!m.seen.includes(q.id));if(!x){m.seen=[];x=st[0]}
+    m.day=k;m.id=x.id;m.seen=m.seen.filter(i=>st.some(q=>q.id===i)).concat(x.id);store.set("sorame.stock",m)}
+  return x;
+}
+function stopVoice(){if(voice){voice.pause();voice.currentTime=0}$("play").textContent="声を聞く";$("play").classList.remove("on")}
+async function words(){
+  const run=++wordRun,w=store.get("sorame.word",null);$("passDel").hidden=!w;
+  if(!w){$("wordBox").hidden=true;return""}
+  let box=store.get("sorame.box",null),state="net";
+  try{const r=await fetch("msg/box.json?t="+Date.now(),{cache:"no-store"});
+    if(r.ok){box=await r.json();store.set("sorame.box",box);state="ok"}else if(r.status===404){box=null;state="none"}}catch(e){}
+  if(run!==wordRun)return"";
+  if(!box){$("wordBox").hidden=true;return state}
+  let o,key;try{key=await wordKey(w,box.salt);o=JSON.parse(new TextDecoder().decode(await unseal(key,b64(box.data))))}
+  catch(e){if(run===wordRun)$("wordBox").hidden=true;return"bad"}
+  if(run!==wordRun||!store.get("sorame.word",null))return"";
+  store.set("sorame.word",w);
+  const x=pickWord(o);$("wordBox").hidden=!x;if(!x){stopVoice();return"ok"}
+  $("word").textContent=x.t||"";$("word").hidden=!x.t;
+  const a=/^[a-z0-9]{12}$/.test(x.a||"")?x.a:null;
+  if(a!==voiceId){stopVoice();if(voice)URL.revokeObjectURL(voice.src);voice=null;voiceId=null;$("play").hidden=true}
+  if(a&&!voice){try{
+    const r=await fetch(`msg/${a}.bin`);if(!r.ok)throw 0;
+    const m=await unseal(key,new Uint8Array(await r.arrayBuffer()));if(run!==wordRun)return"";
+    voice=new Audio(URL.createObjectURL(new Blob([m],{type:"audio/mpeg"})));voiceId=a;voice.onended=stopVoice;$("play").hidden=false;
+  }catch(e){if(run===wordRun&&!x.t){$("word").hidden=false;$("word").textContent="声を読み込めませんでした。あとでもう一度開いてください。"}}}
+  return"ok";
+}
+$("play").onclick=()=>{if(!voice)return;if(!voice.paused){stopVoice();return}
+  voice.play().then(()=>{$("play").textContent="止める";$("play").classList.add("on")}).catch(stopVoice)};
+$("passSet").onclick=async()=>{
+  const v=$("pass").value.toLowerCase().replace(/[^a-z0-9]/g,"");if(!v){$("passMsg").textContent="合言葉を入れてください。";return}
+  const old=store.get("sorame.word",null);store.set("sorame.word",{pass:v});$("passMsg").textContent="確認しています";
+  const r=await words();
+  if(r==="bad"){if(old)store.set("sorame.word",old);else localStorage.removeItem("sorame.word");words();$("passMsg").textContent="合言葉が違うようです。送られてきた文字をそのまま貼り付けてください。";return}
+  $("pass").value="";
+  $("passMsg").textContent=r==="ok"?"設定できました。「今日のひとこと」に出ます。":r==="none"?"合言葉を保存しました。ひとことが届くと出ます。":"合言葉を保存しました。電波のよい所で開くと出ます。";
+};
+$("passDel").onclick=()=>{["word","box","stock"].forEach(k=>localStorage.removeItem("sorame."+k));stopVoice();voiceId=null;voice=null;$("play").hidden=true;words();$("passMsg").textContent="ひとことを出さないようにしました。"};
 async function refresh(){
   if(busy)return;busy=true;if(!data)render();
   const c=new AbortController(),to=setTimeout(()=>c.abort(),12000);
@@ -336,11 +412,11 @@ $("seg").onclick=e=>{const b=e.target.closest("button");if(b){sens=+b.dataset.s;
 $("send").onclick=send;$("save").onclick=save;$("load").onclick=()=>$("file").click();
 $("file").onchange=e=>{const f=e.target.files[0];if(f)load(f);e.target.value=""};
 $("retry").onclick=refresh;
-document.addEventListener("visibilitychange",()=>{if(!document.hidden){if(!data||Date.now()-data.at>18e5)refresh();else render()}});
+document.addEventListener("visibilitychange",()=>{if(document.hidden)stopVoice();else{if(!data||Date.now()-data.at>18e5)refresh();else render();words()}});
 const ios=/iPhone|iPad|iPod/.test(navigator.userAgent),home=navigator.standalone||matchMedia("(display-mode:standalone)").matches;
 $("hint").hidden=!ios||home;
 data=store.get("sorame.wx",null);
-render();refresh();
+render();refresh();words();
 if("serviceWorker"in navigator)navigator.serviceWorker.register("sw.js").catch(()=>{});
 </script>
 </body>

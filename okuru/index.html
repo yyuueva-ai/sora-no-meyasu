@@ -1,0 +1,282 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>ひとことを送る</title>
+<meta name="robots" content="noindex,nofollow">
+<meta name="referrer" content="no-referrer">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'unsafe-inline'; style-src 'unsafe-inline'; img-src 'self'; media-src blob:; connect-src 'self' https://api.github.com; base-uri 'none'; form-action 'none'">
+<meta name="theme-color" content="#eef5dc">
+<link rel="icon" href="../img/icon-180.png">
+<link rel="apple-touch-icon" href="../img/icon-180.png">
+<style>
+:root{--ground:#f8faf0;--card:#fff;--ink:#23452f;--soft:#56705c;--line:#dfe8d2;--edge:#bfd1b4;--leaf:#3f7f45;--tint:#e3eed0;--red:#a8412f}
+*{box-sizing:border-box}
+html{-webkit-text-size-adjust:100%}
+body{margin:0;background:var(--ground);color:var(--ink);font-family:"Hiragino Maru Gothic ProN","Zen Maru Gothic","Hiragino Sans","Noto Sans CJK JP",sans-serif;font-size:16px;line-height:1.65;font-feature-settings:"palt"}
+main{max-width:520px;margin:0 auto;padding:calc(18px + env(safe-area-inset-top)) 22px calc(40px + env(safe-area-inset-bottom))}
+h1{font-size:24px;font-weight:600;margin:0 0 4px}
+h2{font-size:17px;font-weight:600;margin:28px 0 10px}
+p{margin:0 0 10px}
+.note{font-size:14px;color:var(--soft)}
+button,input,textarea,summary{font:inherit;color:inherit}
+button,summary{cursor:pointer}
+button{border:1.5px solid var(--edge);background:var(--card);border-radius:99px;padding:10px 18px;min-height:46px}
+button:focus-visible,input:focus-visible,textarea:focus-visible,summary:focus-visible,a:focus-visible{outline:3px solid var(--leaf);outline-offset:2px}
+button:disabled{opacity:.5;cursor:default}
+.main{display:block;width:100%;background:var(--leaf);border-color:var(--leaf);color:#fff;font-weight:600;font-size:17px;min-height:56px;margin-top:22px}
+.seg{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}
+.seg button{padding:8px 4px;line-height:1.3}
+.seg small{display:block;font-size:13px;color:var(--soft)}
+.seg [aria-pressed="true"]{background:var(--tint);border-color:var(--leaf);font-weight:600}
+textarea,input{width:100%;font-size:16px;background:var(--card);border:1.5px solid var(--edge);border-radius:14px;padding:12px 14px}
+textarea{min-height:112px;resize:vertical;line-height:1.7}
+.row{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+.rec.on{background:var(--red);border-color:var(--red);color:#fff}
+audio{width:100%;margin:12px 0 8px;display:block}
+.now{margin:14px 0 0;padding:12px 16px;background:var(--tint);border-radius:16px;font-size:15px}
+.now p{margin:0;white-space:pre-wrap;overflow-wrap:anywhere}
+.now button,.stock button{min-height:44px;padding:6px 14px;font-size:14px}
+.now .row{margin-top:8px;justify-content:space-between}
+#msg{min-height:26px;margin-top:12px}
+#msg.bad{color:var(--red)}
+.stock{list-style:none;margin:0;padding:0}
+.stock li{display:flex;gap:12px;align-items:center;justify-content:space-between;border-top:1px solid var(--line);padding:10px 0}
+.stock span{overflow-wrap:anywhere}
+.code{font-size:20px;letter-spacing:.04em;font-family:ui-monospace,Menlo,monospace;background:var(--tint);border-radius:14px;padding:14px;text-align:center;overflow-wrap:anywhere;margin-bottom:10px}
+ol{padding-left:1.4em;margin:0 0 12px}li{margin-bottom:6px}
+a{color:var(--leaf)}
+details{border-top:1px solid var(--line);margin-top:28px}summary{padding:14px 0;font-weight:600}
+[hidden]{display:none!important}
+@media (prefers-color-scheme:dark){:root{--ground:#16211a;--card:#1f2d24;--ink:#e3ecd9;--soft:#a5b7a3;--line:#2e4035;--edge:#48604f;--leaf:#5c9a5a;--tint:#2b3d2c;--red:#d9806c}
+.main,.rec.on{color:#0f1d13}}
+</style>
+</head>
+<body>
+<main>
+  <h1>ひとことを送る</h1>
+
+  <div id="setup" hidden>
+    <p>最初の準備です。このスマホで一度だけ行います。</p>
+    <h2>1. GitHubの鍵を作る</h2>
+    <ol>
+      <li><a id="mk" target="_blank" rel="noopener noreferrer" href="https://github.com/settings/personal-access-tokens/new?name=sora-no-meyasu&description=hitokoto&expires_in=365&contents=write">GitHubの鍵を作る画面</a>を開く</li>
+      <li>「Repository access」で「Only select repositories」を選び、<b>sora-no-meyasu だけ</b>を選ぶ</li>
+      <li>「Permissions」に Contents の「Read and write」があることを確かめる</li>
+      <li>「Generate token」を押し、出てきた文字をコピーする</li>
+    </ol>
+    <input id="token" type="password" aria-label="GitHubの鍵" placeholder="github_pat_ で始まる文字を貼り付け" autocomplete="off" autocapitalize="none" autocorrect="off" spellcheck="false">
+    <p class="note" style="margin-top:8px">鍵はこのスマホの中だけに保存します。誰にも送らないでください。鍵の期限は1年です。</p>
+    <div id="passAsk" hidden>
+      <h2>2. 今の合言葉を入れる</h2>
+      <p class="note">前に作った合言葉があります。同じものを入れてください。</p>
+      <input id="passIn" type="text" aria-label="合言葉" placeholder="合言葉を貼り付け" autocomplete="off" autocapitalize="none" autocorrect="off" spellcheck="false">
+    </div>
+    <button class="main" id="start">準備をすませる</button>
+  </div>
+
+  <div id="app" hidden>
+    <div id="fresh" class="now" hidden>
+      <p>合言葉ができました。相手に送り、アプリの下の方にある「ひとことの設定」に貼り付けてもらってください。</p>
+      <div class="code" id="codeNew" style="margin-top:12px"></div>
+      <div class="row"><button data-copy>合言葉をコピー</button><button id="freshOk">閉じる</button></div>
+    </div>
+
+    <h2>いつの一言ですか</h2>
+    <div class="seg" id="seg">
+      <button data-d="0">今日<small></small></button><button data-d="1">明日<small></small></button><button data-d="s">作り置き<small>忘れた日用</small></button>
+    </div>
+    <div class="now" id="now" hidden><p id="nowText"></p><div class="row"><span class="note" id="nowInfo"></span><button id="nowDel">消す</button></div></div>
+
+    <h2>文字</h2>
+    <textarea id="text" maxlength="300" aria-label="一言の文字" placeholder="短くて大丈夫です"></textarea>
+    <p class="note">キーボードのマイクを使うと、話した言葉が文字になります。</p>
+
+    <h2>声（入れたい日だけ）</h2>
+    <div class="row"><button class="rec" id="rec">録音する</button><span class="note" id="time">60秒まで</span></div>
+    <div id="heard" hidden><audio id="play" controls></audio><button id="recDel">録音を消す</button></div>
+
+    <button class="main" id="send">送る</button>
+    <p id="msg" role="status"></p>
+
+    <h2>作り置き <span class="note" id="stockN"></span></h2>
+    <p class="note">その日の一言がない時に、上から順番に出ます。全部出たら最初に戻ります。</p>
+    <ul class="stock" id="stock"></ul>
+
+    <details>
+      <summary>合言葉と設定</summary>
+      <p class="note">相手のアプリの「ひとことの設定」に入れる合言葉です。</p>
+      <div class="code" id="code"></div>
+      <div class="row"><button data-copy>合言葉をコピー</button><button id="newKey">鍵を入れ直す</button></div>
+      <p class="note" style="margin-top:14px">声と文字は暗号化して送るので、合言葉がない人には読めません。送った日時は、GitHubの記録に残ります。</p>
+    </details>
+  </div>
+</main>
+<script src="lame.js"></script>
+<script>
+"use strict";
+const REPO="https://api.github.com/repos/yyuueva-ai/sora-no-meyasu/contents/msg/",BOX="box.json";
+/* 履歴に個人のメールアドレスが載らないよう、名前とアドレスを固定する */
+const WHO={name:"sora-no-meyasu",email:"yyuueva-ai@users.noreply.github.com"};
+const $=id=>document.getElementById(id),ls={get:k=>{try{return localStorage.getItem("okuru."+k)}catch(e){return null}},set:(k,v)=>localStorage.setItem("okuru."+k,v)};
+const te=new TextEncoder(),td=new TextDecoder();
+const b64=x=>Uint8Array.from(atob(x.replace(/\s/g,"")),c=>c.charCodeAt(0));
+const u64=a=>{let s="";for(let i=0;i<a.length;i+=8192)s+=String.fromCharCode(...a.subarray(i,i+8192));return btoa(s)};
+const dayKey=n=>new Date(Date.now()+(9+24*n)*36e5).toISOString().slice(0,10),md=k=>`${+k.slice(5,7)}/${+k.slice(8)}`;
+const norm=v=>v.toLowerCase().replace(/[^a-z0-9]/g,""),show=v=>v.match(/.{1,4}/g).join("-");
+const rnd=(n,abc)=>{let o="";while(o.length<n)for(const b of crypto.getRandomValues(new Uint8Array(n*2)))if(o.length<n&&b<Math.floor(256/abc.length)*abc.length)o+=abc[b%abc.length];return o};
+let key=null,box=null,dest="0",clip=null,busy=false,recd=null,openDay=dayKey(0);
+
+class Oops extends Error{}
+async function api(path,opt={}){
+  let r;try{r=await fetch(REPO+path,{...opt,cache:"no-store",headers:{Authorization:"Bearer "+ls.get("token"),Accept:"application/vnd.github+json","X-GitHub-Api-Version":"2022-11-28"}})}
+  catch(e){throw new Oops("つながりませんでした。電波を確かめて、もう一度押してください。")}
+  if(r.status===401)throw new Oops("GitHubの鍵が使えません。期限が切れたか、貼り付け間違いです。「鍵を入れ直す」から入れ直してください。");
+  if(r.status===403||(r.status===404&&opt.method))throw new Oops("この鍵では書き込めません。sora-no-meyasu を選び、Contents を「Read and write」にした鍵か確かめてください。");
+  return r;
+}
+async function derive(pass,salt){
+  const m=await crypto.subtle.importKey("raw",te.encode(pass),"PBKDF2",false,["deriveKey"]);
+  return crypto.subtle.deriveKey({name:"PBKDF2",hash:"SHA-256",salt:b64(salt),iterations:200000},m,{name:"AES-GCM",length:256},false,["encrypt","decrypt"]);
+}
+async function seal(bytes){const iv=crypto.getRandomValues(new Uint8Array(12)),c=new Uint8Array(await crypto.subtle.encrypt({name:"AES-GCM",iv},key,bytes)),o=new Uint8Array(12+c.length);o.set(iv);o.set(c,12);return o}
+async function readRaw(){
+  const r=await api(BOX+"?ref=main");if(r.status===404)return null;if(!r.ok)throw new Oops("今の内容を読めませんでした。少し待ってもう一度お試しください。");
+  const j=await r.json();return{sha:j.sha,...JSON.parse(td.decode(b64(j.content)))};
+}
+async function open_(raw){
+  const k=await derive(ls.get("pass"),raw.salt);
+  try{const a=b64(raw.data),o=JSON.parse(td.decode(await crypto.subtle.decrypt({name:"AES-GCM",iv:a.slice(0,12)},k,a.slice(12))));key=k;return{sha:raw.sha,salt:raw.salt,days:o.days||{},stock:o.stock||[]}}
+  catch(e){throw new Oops("合言葉が違うようです。")}
+}
+const put=(path,bytes,sha)=>api(path,{method:"PUT",body:JSON.stringify({message:"更新",branch:"main",content:u64(bytes),...(sha?{sha}:{}),committer:WHO,author:WHO})});
+async function drop(id){
+  try{const r=await api(id+".bin?ref=main");if(!r.ok)return;const j=await r.json();
+    await api(id+".bin",{method:"DELETE",body:JSON.stringify({message:"更新",branch:"main",sha:j.sha,committer:WHO,author:WHO})})}catch(e){/* 残っても暗号化済み。次の機会でよい */}
+}
+/* 箱を読み直してから変更し、書き戻す。別の端末と重なったら1回だけやり直す */
+async function change(fn){
+  for(let n=0;n<3;n++){
+    const raw=await readRaw(),b=raw?await open_(raw):box,before=ids(b);
+    fn(b);
+    const lim=dayKey(-3);for(const d of Object.keys(b.days))if(d<lim)delete b.days[d];
+    const file={v:1,salt:b.salt,data:u64(await seal(te.encode(JSON.stringify({days:b.days,stock:b.stock}))))};
+    const r=await put(BOX,te.encode(JSON.stringify(file)),b.sha);
+    if(r.ok){b.sha=(await r.json()).content.sha;box=b;const now=ids(b);return{data:file.data,gone:before.filter(i=>!now.includes(i))}}
+    if(r.status!==409&&r.status!==422)throw new Oops("送れませんでした。少し待ってもう一度お試しください。");
+    await new Promise(z=>setTimeout(z,900));
+  }
+  throw new Oops("送れませんでした。少し待ってもう一度お試しください。");
+}
+const ids=b=>[...Object.values(b.days),...b.stock].map(x=>x.a).filter(Boolean);
+const say=(t,bad)=>{$("msg").textContent=t;$("msg").className=bad?"bad":""};
+const lock=v=>{busy=v;["send","rec","recDel","nowDel"].forEach(i=>$(i).disabled=v);document.querySelectorAll("#stock button,#seg button").forEach(b=>b.disabled=v)};
+
+function draw(){
+  document.querySelectorAll("#seg button").forEach(b=>{b.setAttribute("aria-pressed",b.dataset.d===dest);if(b.dataset.d!=="s")b.querySelector("small").textContent=md(dayKey(+b.dataset.d))});
+  const x=dest==="s"?null:box.days[dayKey(+dest)];$("now").hidden=!x;
+  if(x){$("nowText").textContent=x.t||"（声だけ）";$("nowInfo").textContent=(x.a&&x.t?"声あり。":"")+"送り直すと入れ替わります。"}
+  $("send").textContent=dest==="s"?"作り置きに入れる":dest==="1"?"明日の一言として送る":"今日の一言として送る";
+  $("stockN").textContent=`${box.stock.length}個`;
+  const ul=$("stock");ul.replaceChildren();
+  box.stock.forEach(q=>{const li=document.createElement("li"),s=document.createElement("span"),b=document.createElement("button");
+    s.textContent=(q.t||"（声だけ）")+(q.a&&q.t?"（声あり）":"");b.textContent="消す";b.disabled=busy;
+    b.setAttribute("aria-label",`作り置き「${q.t||"声だけ"}」を消す`);
+    b.onclick=()=>remove(o=>{o.stock=o.stock.filter(z=>z.id!==q.id)},"作り置きを消しました。");li.append(s,b);ul.append(li)});
+  const p=ls.get("pass");if(p){$("code").textContent=$("codeNew").textContent=show(p)}
+}
+async function remove(fn,done){
+  if(busy)return;lock(true);say("消しています");
+  try{const r=await change(fn);for(const i of r.gone)await drop(i);say(done)}catch(e){say(e instanceof Oops?e.message:"消せませんでした。もう一度お試しください。",true)}
+  lock(false);draw();
+}
+/* 相手側から見える内容に変わったかを確かめる */
+async function arrived(data){
+  for(let i=0;i<30;i++){await new Promise(z=>setTimeout(z,8000));if(busy)return;
+    try{const r=await fetch("../msg/box.json?t="+Date.now(),{cache:"no-store"});if(r.ok&&(await r.json()).data===data){say("反映されました。次にアプリを開くと出ます。");return}}catch(e){}}
+  if(!busy)say("送れましたが、反映に時間がかかっています。数分後にはアプリに出ます。");
+}
+$("send").onclick=async()=>{
+  if(busy)return;if(recd){say("録音を止めてから送ってください。",true);return}
+  const t=$("text").value.trim();if(!t&&!clip){say("文字か声を入れてください。",true);return}
+  /* 開いたまま日付が変わっても、押した時に見えていた日付へ送る */
+  if(dest!=="s"&&openDay!==dayKey(0)){openDay=dayKey(0);draw();say("日付が変わりました。送る日を確かめて、もう一度押してください。",true);return}
+  const D=dest,day=D==="s"?null:dayKey(+D);lock(true);say("送っています");
+  try{
+    let a=null;
+    if(clip){a=rnd(12,"abcdefghijklmnopqrstuvwxyz0123456789");const r=await put(a+".bin",await seal(clip));if(!r.ok)throw new Oops("声を送れませんでした。もう一度お試しください。")}
+    const it={t,a},r=await change(b=>{if(day)b.days[day]=it;else b.stock.push({id:rnd(8,"abcdefghijklmnopqrstuvwxyz0123456789"),...it})});
+    for(const i of r.gone)await drop(i);
+    $("text").value="";clear();
+    say(day?"送れました。反映まで1〜数分かかります。":"作り置きに入れました。");lock(false);draw();if(day)arrived(r.data);return;
+  }catch(e){say(e instanceof Oops?e.message:"送れませんでした。もう一度お試しください。",true)}
+  lock(false);draw();
+};
+$("seg").onclick=e=>{const b=e.target.closest("button");if(b&&!busy){dest=b.dataset.d;draw()}};
+$("nowDel").onclick=()=>{const d=dayKey(+dest);remove(b=>{delete b.days[d]},"消しました。")};
+
+/* 録音。どの端末で録っても聞けるよう、送る前にMP3へ直す */
+function clear(){clip=null;$("heard").hidden=true;const p=$("play");p.pause();if(p.src)URL.revokeObjectURL(p.src);p.removeAttribute("src");$("rec").textContent="録音する";$("time").textContent="60秒まで"}
+async function mp3(blob){
+  const ac=new(window.AudioContext||window.webkitAudioContext)();let buf;try{buf=await ac.decodeAudioData(await blob.arrayBuffer())}finally{ac.close()}
+  const R=44100,oc=new OfflineAudioContext(1,Math.ceil(buf.duration*R),R),s=oc.createBufferSource();s.buffer=buf;s.connect(oc.destination);s.start();
+  const f=(await oc.startRendering()).getChannelData(0);let pk=0;for(const v of f)pk=Math.max(pk,Math.abs(v));
+  if(pk<.002)throw new Oops("声が入っていないようです。マイクを確かめて、もう一度録音してください。");
+  const g=Math.min(4,.89/pk),pcm=new Int16Array(f.length);for(let i=0;i<f.length;i++)pcm[i]=Math.max(-1,Math.min(1,f[i]*g))*32767;
+  const en=new lamejs.Mp3Encoder(1,R,64),out=[];for(let i=0;i<pcm.length;i+=1152){const d=en.encodeBuffer(pcm.subarray(i,i+1152));if(d.length)out.push(new Uint8Array(d))}
+  const e=en.flush();if(e.length)out.push(new Uint8Array(e));
+  return new Uint8Array(await new Blob(out).arrayBuffer());
+}
+$("rec").onclick=async()=>{
+  if(recd){recd.stop();return}
+  if(!navigator.mediaDevices||!window.MediaRecorder){say("このブラウザでは録音できません。SafariかChromeで開いてください。",true);return}
+  let st;$("rec").disabled=true;try{st=await navigator.mediaDevices.getUserMedia({audio:true})}catch(e){say("マイクを使えません。ブラウザの設定で、このページのマイクを許可してください。",true);return}finally{$("rec").disabled=false}
+  clear();say("");const parts=[],m=new MediaRecorder(st),t0=Date.now();recd=m;
+  const tick=setInterval(()=>{const s=Math.floor((Date.now()-t0)/1000);$("time").textContent=`${s}秒`;if(s>=60&&m.state==="recording")m.stop()},250);
+  m.ondataavailable=e=>{if(e.data.size)parts.push(e.data)};
+  m.onstop=async()=>{clearInterval(tick);st.getTracks().forEach(t=>t.stop());recd=null;$("rec").classList.remove("on");$("rec").textContent="録音する";$("rec").disabled=$("send").disabled=true;$("time").textContent="声を整えています";
+    try{clip=await mp3(new Blob(parts,{type:m.mimeType}));$("play").src=URL.createObjectURL(new Blob([clip],{type:"audio/mpeg"}));$("heard").hidden=false;$("rec").textContent="録り直す";$("time").textContent=""}
+    catch(e){clear();say(e instanceof Oops?e.message:"録音を読み取れませんでした。もう一度お試しください。",true)}
+    $("rec").disabled=$("send").disabled=false};
+  m.start();$("rec").classList.add("on");$("rec").textContent="止める";
+};
+$("recDel").onclick=clear;
+
+document.querySelectorAll("[data-copy]").forEach(b=>b.onclick=async()=>{try{await navigator.clipboard.writeText(show(ls.get("pass")));b.textContent="コピーしました";setTimeout(()=>b.textContent="合言葉をコピー",2500)}catch(e){say("コピーできませんでした。文字を長押しして選んでください。",true)}});
+$("freshOk").onclick=()=>{$("fresh").hidden=true};
+$("newKey").onclick=()=>{$("app").hidden=true;$("setup").hidden=false;$("passAsk").hidden=true;setupMsg("");scrollTo(0,0)};
+
+/* 準備 */
+const sm=document.createElement("p");sm.setAttribute("role","status");sm.style.marginTop="12px";$("setup").append(sm);
+const setupMsg=(t,bad)=>{sm.textContent=t;sm.style.color=bad?"var(--red)":""};
+$("start").onclick=async()=>{
+  const t=$("token").value.trim()||ls.get("token")||"";if(!/^(github_pat_|ghp_)\w+$/.test(t)){setupMsg("GitHubの鍵を貼り付けてください。「github_pat_」で始まる長い文字です。",true);return}
+  $("start").disabled=true;setupMsg("確かめています");
+  try{
+    ls.set("token",t);const raw=await readRaw();
+    if(raw){
+      const typed=norm($("passIn").value);
+      if(typed)ls.set("pass",typed);
+      if(!ls.get("pass")){$("passAsk").hidden=false;setupMsg("今の合言葉を入れてください。");$("start").disabled=false;return}
+      try{box=await open_(raw)}catch(e){$("passAsk").hidden=false;throw e}
+    }else{
+      const p=ls.get("pass")||rnd(16,"abcdefghjkmnpqrstuvwxyz23456789"),salt=u64(crypto.getRandomValues(new Uint8Array(16)));
+      ls.set("pass",p);key=await derive(p,salt);box={salt,days:{},stock:[]};await change(()=>{});$("fresh").hidden=false;
+    }
+    $("token").value=$("passIn").value="";lock(false);say("");$("setup").hidden=true;$("app").hidden=false;setupMsg("");draw();
+  }catch(e){setupMsg(e instanceof Oops?e.message:"準備できませんでした。もう一度お試しください。",true)}
+  $("start").disabled=false;
+};
+async function boot(){
+  if(!ls.get("token")||!ls.get("pass")){$("setup").hidden=false;return}
+  box={days:{},stock:[]};$("app").hidden=false;draw();lock(true);say("読み込んでいます");
+  try{const raw=await readRaw();if(!raw)throw new Oops("一言の入れ物が見つかりません。「鍵を入れ直す」から準備し直してください。");box=await open_(raw);say("");lock(false)}
+  catch(e){say(e instanceof Oops?e.message:"読み込めませんでした。ページを開き直してください。",true)}
+  draw();
+}
+document.addEventListener("visibilitychange",()=>{if(!document.hidden&&!$("app").hidden&&!busy&&openDay!==dayKey(0)){openDay=dayKey(0);draw()}});
+boot();
+</script>
+</body>
+</html>
