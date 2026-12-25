@@ -33,6 +33,9 @@ button:disabled{opacity:.5;cursor:default}
 textarea,input{width:100%;font-size:16px;background:var(--card);border:1.5px solid var(--edge);border-radius:14px;padding:12px 14px}
 textarea{min-height:112px;resize:vertical;line-height:1.7}
 .row{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+.chk{display:flex;gap:10px;align-items:center;min-height:44px;margin-top:10px;cursor:pointer}.chk input{width:22px;height:22px;flex:none;margin:0;accent-color:var(--leaf);padding:0}
+#useHeard{margin-top:8px}#textNote{margin-top:8px}
+.now b,.stock b{font-weight:600;display:block}
 .rec.on{background:var(--red);border-color:var(--red);color:#fff}
 audio{width:100%;margin:12px 0 8px;display:block}
 .now{margin:14px 0 0;padding:12px 16px;background:var(--tint);border-radius:16px;font-size:15px}
@@ -87,15 +90,21 @@ details{border-top:1px solid var(--line);margin-top:28px}summary{padding:14px 0;
     <div class="seg" id="seg">
       <button data-d="0">今日<small></small></button><button data-d="1">明日<small></small></button><button data-d="s">作り置き<small>忘れた日用</small></button>
     </div>
-    <div class="now" id="now" hidden><p id="nowText"></p><div class="row"><span class="note" id="nowInfo"></span><button id="nowDel">消す</button></div></div>
+    <div class="now" id="now" hidden><b id="nowTitle"></b><p id="nowText"></p><div class="row"><span class="note" id="nowInfo"></span><button id="nowDel">消す</button></div></div>
 
-    <h2>文字</h2>
-    <textarea id="text" maxlength="300" aria-label="一言の文字" placeholder="短くて大丈夫です"></textarea>
-    <p class="note">キーボードのマイクを使うと、話した言葉が文字になります。</p>
+    <h2><label for="title">タイトル（なくても大丈夫）</label></h2>
+    <input id="title" type="text" maxlength="30" autocomplete="off">
 
-    <h2>声（入れたい日だけ）</h2>
+    <h2>声</h2>
     <div class="row"><button class="rec" id="rec">録音する</button><span class="note" id="time">60秒まで</span></div>
     <div id="heard" hidden><audio id="play" controls></audio><button id="recDel">録音を消す</button></div>
+    <label class="chk" id="asrBox"><input type="checkbox" id="asr"><span>話した言葉を文字にも入れる</span></label>
+    <p class="note" id="asrNote"></p>
+
+    <h2><label for="text">文字</label></h2>
+    <textarea id="text" maxlength="600" placeholder="短くて大丈夫です"></textarea>
+    <button id="useHeard" hidden>聞き取った文字に入れ替える</button>
+    <p class="note" id="textNote">声だけ、文字だけでも送れます。</p>
 
     <button class="main" id="send">送る</button>
     <p id="msg" role="status"></p>
@@ -126,7 +135,7 @@ const u64=a=>{let s="";for(let i=0;i<a.length;i+=8192)s+=String.fromCharCode(...
 const dayKey=n=>new Date(Date.now()+(9+24*n)*36e5).toISOString().slice(0,10),md=k=>`${+k.slice(5,7)}/${+k.slice(8)}`;
 const norm=v=>v.toLowerCase().replace(/[^a-z0-9]/g,""),show=v=>v.match(/.{1,4}/g).join("-");
 const rnd=(n,abc)=>{let o="";while(o.length<n)for(const b of crypto.getRandomValues(new Uint8Array(n*2)))if(o.length<n&&b<Math.floor(256/abc.length)*abc.length)o+=abc[b%abc.length];return o};
-let key=null,box=null,dest="0",clip=null,busy=false,recd=null,openDay=dayKey(0);
+let auto="",heardText="",key=null,box=null,dest="0",clip=null,busy=false,recd=null,openDay=dayKey(0);
 
 class Oops extends Error{}
 async function api(path,opt={}){
@@ -176,13 +185,14 @@ const lock=v=>{busy=v;["send","rec","recDel","nowDel"].forEach(i=>$(i).disabled=
 function draw(){
   document.querySelectorAll("#seg button").forEach(b=>{b.setAttribute("aria-pressed",b.dataset.d===dest);if(b.dataset.d!=="s")b.querySelector("small").textContent=md(dayKey(+b.dataset.d))});
   const x=dest==="s"?null:box.days[dayKey(+dest)];$("now").hidden=!x;
-  if(x){$("nowText").textContent=x.t||"（声だけ）";$("nowInfo").textContent=(x.a&&x.t?"声あり。":"")+"送り直すと入れ替わります。"}
+  if(x){$("nowTitle").textContent=x.h||"";$("nowTitle").hidden=!x.h;$("nowText").textContent=x.t||"（声だけ）";$("nowInfo").textContent=(x.a&&x.t?"声あり。":"")+"送り直すと入れ替わります。"}
   $("send").textContent=dest==="s"?"作り置きに入れる":dest==="1"?"明日の一言として送る":"今日の一言として送る";
   $("stockN").textContent=`${box.stock.length}個`;
   const ul=$("stock");ul.replaceChildren();
   box.stock.forEach(q=>{const li=document.createElement("li"),s=document.createElement("span"),b=document.createElement("button");
-    s.textContent=(q.t||"（声だけ）")+(q.a&&q.t?"（声あり）":"");b.textContent="消す";b.disabled=busy;
-    b.setAttribute("aria-label",`作り置き「${q.t||"声だけ"}」を消す`);
+    if(q.h){const h=document.createElement("b");h.textContent=q.h;s.append(h)}
+    s.append((q.t||"（声だけ）")+(q.a&&q.t?"（声あり）":""));b.textContent="消す";b.disabled=busy;
+    b.setAttribute("aria-label",`作り置き「${q.h||q.t||"声だけ"}」を消す`);
     b.onclick=()=>remove(o=>{o.stock=o.stock.filter(z=>z.id!==q.id)},"作り置きを消しました。");li.append(s,b);ul.append(li)});
   const p=ls.get("pass");if(p){$("code").textContent=$("codeNew").textContent=show(p)}
 }
@@ -199,16 +209,16 @@ async function arrived(data){
 }
 $("send").onclick=async()=>{
   if(busy)return;if(recd){say("録音を止めてから送ってください。",true);return}
-  const t=$("text").value.trim();if(!t&&!clip){say("文字か声を入れてください。",true);return}
+  const t=$("text").value.trim(),h=$("title").value.trim();if(!t&&!clip){say("文字か声を入れてください。",true);return}
   /* 開いたまま日付が変わっても、押した時に見えていた日付へ送る */
   if(dest!=="s"&&openDay!==dayKey(0)){openDay=dayKey(0);draw();say("日付が変わりました。送る日を確かめて、もう一度押してください。",true);return}
   const D=dest,day=D==="s"?null:dayKey(+D);lock(true);say("送っています");
   try{
     let a=null;
     if(clip){a=rnd(12,"abcdefghijklmnopqrstuvwxyz0123456789");const r=await put(a+".bin",await seal(clip));if(!r.ok)throw new Oops("声を送れませんでした。もう一度お試しください。")}
-    const it={t,a},r=await change(b=>{if(day)b.days[day]=it;else b.stock.push({id:rnd(8,"abcdefghijklmnopqrstuvwxyz0123456789"),...it})});
+    const it={...(h?{h}:{}),t,a},r=await change(b=>{if(day)b.days[day]=it;else b.stock.push({id:rnd(8,"abcdefghijklmnopqrstuvwxyz0123456789"),...it})});
     for(const i of r.gone)await drop(i);
-    $("text").value="";clear();
+    $("text").value=$("title").value="";auto="";clear();
     say(day?"送れました。反映まで1〜数分かかります。":"作り置きに入れました。");lock(false);draw();if(day)arrived(r.data);return;
   }catch(e){say(e instanceof Oops?e.message:"送れませんでした。もう一度お試しください。",true)}
   lock(false);draw();
@@ -217,11 +227,37 @@ $("seg").onclick=e=>{const b=e.target.closest("button");if(b&&!busy){dest=b.data
 $("nowDel").onclick=()=>{const d=dayKey(+dest);remove(b=>{delete b.days[d]},"消しました。")};
 
 /* 録音。どの端末で録っても聞けるよう、送る前にMP3へ直す */
-function clear(){clip=null;$("heard").hidden=true;const p=$("play");p.pause();if(p.src)URL.revokeObjectURL(p.src);p.removeAttribute("src");$("rec").textContent="録音する";$("time").textContent="60秒まで"}
-async function mp3(blob){
+function clear(){clip=null;heardText="";$("useHeard").hidden=true;$("heard").hidden=true;const p=$("play");p.pause();if(p.src)URL.revokeObjectURL(p.src);p.removeAttribute("src");$("rec").textContent="録音する";$("time").textContent="60秒まで"}
+/* 録音しながらブラウザの音声認識で文字にする。使えない端末では録音だけになる */
+const SR=window.SpeechRecognition||window.webkitSpeechRecognition;
+const asrOn=()=>!!SR&&ls.get("asr")!=="off";
+function asrDraw(){$("asrBox").hidden=!SR;$("asr").checked=asrOn();
+  $("asrNote").textContent=!SR?"このブラウザは文字起こしに対応していません。文字は下の欄に入れてください。":asrOn()?"送る前に文字を直せます。文字にするため、声がブラウザの会社（GoogleやApple）に送られることがあります。":"録音だけします。声はブラウザの会社に送られません。"}
+$("asr").onchange=()=>{ls.set("asr",$("asr").checked?"on":"off");asrDraw()};
+/* 端末によっては確定した文が「前の文＋続き」で重なって届くため、重なりを除いてつなぐ */
+function join(list){const o=[];for(let t of list){t=t.trim();if(!t)continue;const l=o.length-1;if(l>=0&&t.startsWith(o[l]))o[l]=t;else if(l<0||!o[l].startsWith(t))o.push(t)}
+  return o.reduce((a,b)=>a+(a&&!/[、。！？!?]$/.test(a)?"、":"")+b,"")}
+function fill(t){const v=$("text").value;if(!v.trim()||v===auto){$("text").value=auto=t;return true}return false}
+function listen(track){
+  const base=[];let r,cur=[],live=true,empty=0,err="",done;const end=new Promise(z=>done=z);
+  const go=()=>{r=new SR();r.lang="ja-JP";r.continuous=true;r.interimResults=true;cur=[];let got=false;
+    r.onresult=e=>{got=true;cur=Array.from(e.results,x=>x[0].transcript);fill(join([...base,...cur]))};
+    r.onerror=e=>{err=e.error};
+    r.onend=()=>{base.push(...cur);cur=[];empty=got?0:empty+1;
+      if(live&&empty<2&&!/not-allowed|audio-capture/.test(err)){try{go();return}catch(e){}}done()};
+    r.start(track)};
+  try{go()}catch(e){err="start";done()}
+  return{async stop(){live=false;try{r.stop()}catch(e){done()}
+    await Promise.race([end,new Promise(z=>setTimeout(z,3000))]);try{r.onresult=null;r.abort()}catch(e){}return join([...base,...cur])}};
+}
+class Muted extends Error{}
+async function mp3(blob,shared){
   const ac=new(window.AudioContext||window.webkitAudioContext)();let buf;try{buf=await ac.decodeAudioData(await blob.arrayBuffer())}finally{ac.close()}
   const R=44100,oc=new OfflineAudioContext(1,Math.ceil(buf.duration*R),R),s=oc.createBufferSource();s.buffer=buf;s.connect(oc.destination);s.start();
   const f=(await oc.startRendering()).getChannelData(0);let pk=0;for(const v of f)pk=Math.max(pk,Math.abs(v));
+  /* 音声認識にマイクを取られると、録音の一部が完全な無音になる */
+  let z=0;for(const v of f)if(Math.abs(v)<1e-4)z++;
+  if(shared&&(pk<.002||z>f.length*.6))throw new Muted();
   if(pk<.002)throw new Oops("声が入っていないようです。マイクを確かめて、もう一度録音してください。");
   const g=Math.min(4,.89/pk),pcm=new Int16Array(f.length);for(let i=0;i<f.length;i++)pcm[i]=Math.max(-1,Math.min(1,f[i]*g))*32767;
   const en=new lamejs.Mp3Encoder(1,R,64),out=[];for(let i=0;i<pcm.length;i+=1152){const d=en.encodeBuffer(pcm.subarray(i,i+1152));if(d.length)out.push(new Uint8Array(d))}
@@ -232,16 +268,21 @@ $("rec").onclick=async()=>{
   if(recd){recd.stop();return}
   if(!navigator.mediaDevices||!window.MediaRecorder){say("このブラウザでは録音できません。SafariかChromeで開いてください。",true);return}
   let st;$("rec").disabled=true;try{st=await navigator.mediaDevices.getUserMedia({audio:true})}catch(e){say("マイクを使えません。ブラウザの設定で、このページのマイクを許可してください。",true);return}finally{$("rec").disabled=false}
-  clear();say("");const parts=[],m=new MediaRecorder(st),t0=Date.now();recd=m;
+  clear();if($("text").value===auto)$("text").value=auto="";say("");const parts=[],m=new MediaRecorder(st),t0=Date.now();recd=m;let ear=null;
   const tick=setInterval(()=>{const s=Math.floor((Date.now()-t0)/1000);$("time").textContent=`${s}秒`;if(s>=60&&m.state==="recording")m.stop()},250);
   m.ondataavailable=e=>{if(e.data.size)parts.push(e.data)};
-  m.onstop=async()=>{clearInterval(tick);st.getTracks().forEach(t=>t.stop());recd=null;$("rec").classList.remove("on");$("rec").textContent="録音する";$("rec").disabled=$("send").disabled=true;$("time").textContent="声を整えています";
-    try{clip=await mp3(new Blob(parts,{type:m.mimeType}));$("play").src=URL.createObjectURL(new Blob([clip],{type:"audio/mpeg"}));$("heard").hidden=false;$("rec").textContent="録り直す";$("time").textContent=""}
-    catch(e){clear();say(e instanceof Oops?e.message:"録音を読み取れませんでした。もう一度お試しください。",true)}
+  m.onstop=async()=>{clearInterval(tick);const shared=!!ear,said=ear?ear.stop():Promise.resolve("");recd=null;$("rec").classList.remove("on");$("rec").textContent="録音する";$("rec").disabled=$("send").disabled=true;$("time").textContent=shared?"声と文字を整えています":"声を整えています";
+    const words=await said;st.getTracks().forEach(t=>t.stop());
+    try{clip=await mp3(new Blob(parts,{type:m.mimeType}),shared);$("play").src=URL.createObjectURL(new Blob([clip],{type:"audio/mpeg"}));$("heard").hidden=false;$("rec").textContent="録り直す";$("time").textContent="";
+      if(shared){heardText=words;if(!words)say("声は録れましたが、文字にはできませんでした。文字は手で入れるか、声だけで送れます。");
+        else if(!fill(words)&&$("text").value!==words)$("useHeard").hidden=false}}
+    catch(e){clear();if(e instanceof Muted){ls.set("asr","off");asrDraw();say("このスマホでは、録音と文字起こしを同時にできないようです。録音だけに切り替えたので、もう一度録音してください。文字は手で入れられます。",true)}else say(e instanceof Oops?e.message:"録音を読み取れませんでした。もう一度お試しください。",true)}
     $("rec").disabled=$("send").disabled=false};
-  m.start();$("rec").classList.add("on");$("rec").textContent="止める";
+  m.start();if(asrOn())ear=listen(st.getAudioTracks()[0]);$("rec").classList.add("on");$("rec").textContent="止める";
 };
 $("recDel").onclick=clear;
+$("useHeard").onclick=()=>{$("text").value=auto=heardText;$("useHeard").hidden=true};
+asrDraw();
 
 document.querySelectorAll("[data-copy]").forEach(b=>b.onclick=async()=>{try{await navigator.clipboard.writeText(show(ls.get("pass")));b.textContent="コピーしました";setTimeout(()=>b.textContent="合言葉をコピー",2500)}catch(e){say("コピーできませんでした。文字を長押しして選んでください。",true)}});
 $("freshOk").onclick=()=>{$("fresh").hidden=true};

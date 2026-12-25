@@ -85,6 +85,7 @@ svg text{font-size:12px;fill:var(--soft);font-family:inherit}
 .acts button,.seg button,.retry{border:1.5px solid #bfd1b4;background:var(--card);border-radius:99px;padding:10px 16px;font-size:15px;min-height:44px}
 .seg{display:flex;gap:8px;flex-wrap:wrap}
 .seg button[aria-pressed="true"]{background:var(--leaf);border-color:var(--leaf);color:#fff}
+.wt{margin:0 0 4px;font-size:19px;line-height:1.5;font-weight:600;overflow-wrap:anywhere}
 .word{margin:0;font-size:17px;line-height:1.75;white-space:pre-wrap;overflow-wrap:anywhere}
 .play{display:inline-flex;align-items:center;gap:9px;margin-top:12px;border:1.5px solid #bfd1b4;background:var(--card);border-radius:99px;padding:9px 18px 9px 15px;font-size:15px;min-height:44px}
 .play::before{content:"";width:0;height:0;border:solid transparent;border-width:7px 0 7px 11px;border-left-color:var(--leaf)}
@@ -139,6 +140,7 @@ svg text{font-size:12px;fill:var(--soft);font-family:inherit}
 
   <section id="wordBox" hidden>
     <h2>今日のひとこと</h2>
+    <h3 class="wt" id="wordT" hidden></h3>
     <p class="word" id="word"></p>
     <button class="play" id="play" hidden>声を聞く</button>
   </section>
@@ -370,7 +372,7 @@ async function words(){
   if(run!==wordRun||!store.get("sorame.word",null))return"";
   store.set("sorame.word",w);
   const x=pickWord(o);$("wordBox").hidden=!x;if(!x){stopVoice();return"ok"}
-  $("word").textContent=x.t||"";$("word").hidden=!x.t;
+  $("wordT").textContent=x.h||"";$("wordT").hidden=!x.h;$("word").textContent=x.t||"";$("word").hidden=!x.t;
   const a=/^[a-z0-9]{12}$/.test(x.a||"")?x.a:null;
   if(a!==voiceId){stopVoice();if(voice)URL.revokeObjectURL(voice.src);voice=null;voiceId=null;$("play").hidden=true}
   if(a&&!voice){try{
