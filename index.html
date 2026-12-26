@@ -378,7 +378,8 @@ async function words(){
   if(a&&!voice){try{
     const r=await fetch(`msg/${a}.bin`);if(!r.ok)throw 0;
     const m=await unseal(key,new Uint8Array(await r.arrayBuffer()));if(run!==wordRun)return"";
-    voice=new Audio(URL.createObjectURL(new Blob([m],{type:"audio/mpeg"})));voiceId=a;voice.onended=stopVoice;$("play").hidden=false;
+    const h=new Uint8Array(m,0,8),mp4=h[4]===0x66&&h[5]===0x74&&h[6]===0x79&&h[7]===0x70;
+    voice=new Audio(URL.createObjectURL(new Blob([m],{type:mp4?"audio/mp4":"audio/mpeg"})));voiceId=a;voice.onended=stopVoice;$("play").hidden=false;
   }catch(e){if(run===wordRun&&!x.t){$("word").hidden=false;$("word").textContent="声を読み込めませんでした。あとでもう一度開いてください。"}}}
   return"ok";
 }

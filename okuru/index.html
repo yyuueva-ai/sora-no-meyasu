@@ -236,10 +236,12 @@ $("nowDel").onclick=()=>{const d=dayKey(+dest);remove(b=>{delete b.days[d]},"消
 /* 録音。どの端末で録っても聞けるよう、送る前にMP3へ直す */
 function clear(){clip=null;heardText="";$("useHeard").hidden=true;$("heard").hidden=true;const p=$("play");p.pause();if(p.src)URL.revokeObjectURL(p.src);p.removeAttribute("src");$("rec").textContent="録音する";$("time").textContent="60秒まで"}
 /* 録音しながらブラウザの音声認識で文字にする。使えない端末では録音だけになる */
-const SR=window.SpeechRecognition||window.webkitSpeechRecognition;
+/* iPhoneやSafari（WebKit）では録音とマイクを取り合うため、同時には使わない */
+const APPLE=/^Apple/.test(navigator.vendor||"");
+const SR=APPLE?null:window.SpeechRecognition||window.webkitSpeechRecognition;
 const asrOn=()=>!!SR&&ls.get("asr")!=="off";
 function asrDraw(){$("asrBox").hidden=!SR;$("asr").checked=asrOn();
-  $("asrNote").textContent=!SR?"このブラウザは文字起こしに対応していません。文字は下の欄に入れてください。":asrOn()?"送る前に文字を直せます。文字にするため、声がブラウザの会社（GoogleやApple）に送られることがあります。":"録音だけします。声はブラウザの会社に送られません。"}
+  $("asrNote").textContent=APPLE?"iPhoneでは録音と文字起こしを同時に使えないため、録音だけします。文字は下の欄で、キーボードのマイクを押して話すと入ります。":!SR?"このブラウザは文字起こしに対応していません。文字は下の欄に入れてください。":asrOn()?"送る前に文字を直せます。文字にするため、声がブラウザの会社（GoogleやApple）に送られることがあります。":"録音だけします。声はブラウザの会社に送られません。"}
 $("asr").onchange=()=>{ls.set("asr",$("asr").checked?"on":"off");asrDraw()};
 /* 端末によっては確定した文が「前の文＋続き」で重なって届くため、重なりを除いてつなぐ */
 function join(list){const o=[];for(let t of list){t=t.trim();if(!t)continue;const l=o.length-1;if(l>=0&&t.startsWith(o[l]))o[l]=t;else if(l<0||!o[l].startsWith(t))o.push(t)}
@@ -258,8 +260,17 @@ function listen(track){
     await Promise.race([end,new Promise(z=>setTimeout(z,3000))]);try{r.onresult=null;r.abort()}catch(e){}return join([...base,...cur])}};
 }
 class Muted extends Error{}
+const kind=b=>b[4]===0x66&&b[5]===0x74&&b[6]===0x79&&b[7]===0x70?"audio/mp4":b[0]===0x1a&&b[1]===0x45?"audio/webm":"audio/mpeg";
+/* MP3に直せない時も、iPhoneでそのまま聞けるmp4なら元の録音を使う */
+async function ready(blob,shared){
+  if(!blob.size)throw new Oops("録音が空でした。電話や通話アプリを切ってから、もう一度録音してください。");
+  try{return await mp3(blob,shared)}catch(e){
+    if(e instanceof Oops||e instanceof Muted)throw e;
+    const raw=new Uint8Array(await blob.arrayBuffer());if(kind(raw)==="audio/mp4"&&raw.length>2000)return raw;
+    if(shared)throw new Muted();throw e}
+}
 async function mp3(blob,shared){
-  const ac=new(window.AudioContext||window.webkitAudioContext)();let buf;try{buf=await ac.decodeAudioData(await blob.arrayBuffer())}finally{ac.close()}
+  const buf=await new OfflineAudioContext(1,44100,44100).decodeAudioData(await blob.arrayBuffer());
   const R=44100,oc=new OfflineAudioContext(1,Math.ceil(buf.duration*R),R),s=oc.createBufferSource();s.buffer=buf;s.connect(oc.destination);s.start();
   const f=(await oc.startRendering()).getChannelData(0);let pk=0;for(const v of f)pk=Math.max(pk,Math.abs(v));
   /* 音声認識にマイクを取られると、録音の一部が完全な無音になる */
@@ -271,21 +282,34 @@ async function mp3(blob,shared){
   const e=en.flush();if(e.length)out.push(new Uint8Array(e));
   return new Uint8Array(await new Blob(out).arrayBuffer());
 }
+const why=e=>e&&e.name?`（記号：${e.name}）`:"";
 $("rec").onclick=async()=>{
-  if(recd){recd.stop();return}
+  if(recd){if(recd.state!=="inactive")recd.stop();return}
   if(!navigator.mediaDevices||!window.MediaRecorder){say("このブラウザでは録音できません。SafariかChromeで開いてください。",true);return}
-  let st;$("rec").disabled=true;try{st=await navigator.mediaDevices.getUserMedia({audio:true})}catch(e){say("マイクを使えません。ブラウザの設定で、このページのマイクを許可してください。",true);return}finally{$("rec").disabled=false}
-  clear();if($("text").value===auto)$("text").value=auto="";say("");const parts=[],m=new MediaRecorder(st),t0=Date.now();recd=m;let ear=null;
-  const tick=setInterval(()=>{const s=Math.floor((Date.now()-t0)/1000);$("time").textContent=`${s}秒`;if(s>=60&&m.state==="recording")m.stop()},250);
-  m.ondataavailable=e=>{if(e.data.size)parts.push(e.data)};
-  m.onstop=async()=>{clearInterval(tick);const shared=!!ear,said=ear?ear.stop():Promise.resolve("");recd=null;$("rec").classList.remove("on");$("rec").textContent="録音する";$("rec").disabled=$("send").disabled=true;$("time").textContent=shared?"声と文字を整えています":"声を整えています";
-    const words=await said;st.getTracks().forEach(t=>t.stop());
-    try{clip=await mp3(new Blob(parts,{type:m.mimeType}),shared);$("play").src=URL.createObjectURL(new Blob([clip],{type:"audio/mpeg"}));$("heard").hidden=false;$("rec").textContent="録り直す";$("time").textContent="";
-      if(shared){heardText=words;if(!words)say("声は録れましたが、文字にはできませんでした。文字は手で入れるか、声だけで送れます。");
-        else if(!fill(words)&&$("text").value!==words)$("useHeard").hidden=false}}
-    catch(e){clear();if(e instanceof Muted){ls.set("asr","off");asrDraw();say("このスマホでは、録音と文字起こしを同時にできないようです。録音だけに切り替えたので、もう一度録音してください。文字は手で入れられます。",true)}else say(e instanceof Oops?e.message:"録音を読み取れませんでした。もう一度お試しください。",true)}
-    $("rec").disabled=$("send").disabled=false};
-  m.start();if(asrOn())ear=listen(st.getAudioTracks()[0]);$("rec").classList.add("on");$("rec").textContent="止める";
+  let st,m,ear=null;const parts=[],free=()=>st&&st.getTracks().forEach(t=>t.stop());
+  $("play").pause();$("rec").disabled=true;
+  try{st=await navigator.mediaDevices.getUserMedia({audio:true})}
+  catch(e){say((e.name==="NotAllowedError"?"マイクが許可されていません。Safariなら、アドレス欄の左のボタンから、このサイトのマイクを「許可」にしてください。":e.name==="NotFoundError"?"マイクが見つかりません。":"マイクを使えません。電話や通話アプリを切ってから、もう一度押してください。")+why(e),true);return}
+  finally{$("rec").disabled=false}
+  clear();if($("text").value===auto)$("text").value=auto="";say("");
+  const done=()=>{recd=null;$("rec").classList.remove("on");$("rec").textContent="録音する"};
+  let tick;
+  try{
+    const mp4=APPLE&&MediaRecorder.isTypeSupported&&MediaRecorder.isTypeSupported("audio/mp4");
+    m=mp4?new MediaRecorder(st,{mimeType:"audio/mp4"}):new MediaRecorder(st);recd=m;
+    m.ondataavailable=e=>{if(e.data&&e.data.size)parts.push(e.data)};
+    m.onstop=async()=>{clearInterval(tick);const shared=!!ear,said=ear?ear.stop():Promise.resolve("");done();
+      $("rec").disabled=$("send").disabled=true;$("time").textContent=shared?"声と文字を整えています":"声を整えています";
+      try{const words=await said;free();
+        clip=await ready(new Blob(parts,{type:m.mimeType}),shared);$("play").src=URL.createObjectURL(new Blob([clip],{type:kind(clip)}));$("heard").hidden=false;$("rec").textContent="録り直す";$("time").textContent="";
+        if(shared){heardText=words;if(!words)say("声は録れましたが、文字にはできませんでした。文字は手で入れるか、声だけで送れます。");
+          else if(!fill(words)&&$("text").value!==words)$("useHeard").hidden=false}}
+      catch(e){free();clear();if(e instanceof Muted){ls.set("asr","off");asrDraw();say("このスマホでは、録音と文字起こしを同時にできないようです。録音だけに切り替えたので、もう一度録音してください。文字は手で入れられます。",true)}else say(e instanceof Oops?e.message:"録音を読み取れませんでした。もう一度お試しください。"+why(e),true)}
+      $("rec").disabled=$("send").disabled=false};
+    m.start();
+  }catch(e){done();free();$("time").textContent="60秒まで";say("録音を始められませんでした。ページを読み込み直して、もう一度押してください。"+why(e),true);return}
+  const T=Date.now();tick=setInterval(()=>{const s=Math.floor((Date.now()-T)/1000);$("time").textContent=`${s}秒`;if(s>=60&&m.state==="recording")m.stop()},250);
+  if(asrOn())ear=listen(st.getAudioTracks()[0]);$("rec").classList.add("on");$("rec").textContent="止める";
 };
 $("recDel").onclick=clear;
 $("useHeard").onclick=()=>{$("text").value=auto=heardText;$("useHeard").hidden=true};
