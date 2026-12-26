@@ -34,6 +34,8 @@ textarea,input{width:100%;font-size:16px;background:var(--card);border:1.5px sol
 textarea{min-height:112px;resize:vertical;line-height:1.7}
 .row{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
 .vh{position:absolute!important;width:1px!important;height:1px!important;padding:0!important;border:0!important;clip-path:inset(50%);overflow:hidden}
+.meter{height:8px;border-radius:9px;background:var(--line);margin-top:12px;overflow:hidden}.meter i{display:block;height:100%;width:0;background:var(--leaf);border-radius:9px}
+.sub{margin-top:12px;font-size:15px;min-height:44px;padding:8px 16px}
 .chk{display:flex;gap:10px;align-items:center;min-height:44px;margin-top:10px;cursor:pointer}.chk input{width:22px;height:22px;flex:none;margin:0;accent-color:var(--leaf);padding:0}
 #useHeard{margin-top:8px}#textNote{margin-top:8px}
 .now b,.stock b{font-weight:600;display:block}
@@ -63,7 +65,7 @@ details{border-top:1px solid var(--line);margin-top:28px}summary{padding:14px 0;
 
   <div id="setup" hidden>
     <p>最初の準備です。このブラウザで一度だけ行います。</p>
-    <div class="now" style="margin-bottom:8px"><p id="again">前に準備したのにこの画面が出た時は、別のブラウザで開いていることがほとんどです。LINEやほかのアプリの中で開いた画面も、別のブラウザになります。前と同じブラウザで開くと、そのまま使えます。</p></div>
+    <div class="now" style="margin-bottom:8px"><p id="again">前に準備したのにこの画面が出た時は、Safariの「プライベート」か、別のブラウザで開いていることがほとんどです。プライベートでは、閉じるたびに鍵と合言葉が消えます。LINEやほかのアプリの中で開いた画面も、別のブラウザになります。前と同じブラウザで開くと、そのまま使えます。</p></div>
     <form id="form" autocomplete="on">
     <h2>1. GitHubの鍵を作る</h2>
     <ol>
@@ -104,7 +106,9 @@ details{border-top:1px solid var(--line);margin-top:28px}summary{padding:14px 0;
 
     <h2>声</h2>
     <div class="row"><button class="rec" id="rec">録音する</button><span class="note" id="time">60秒まで</span></div>
+    <div class="meter" id="meter" hidden aria-hidden="true"><i id="level"></i></div>
     <div id="heard" hidden><audio id="play" controls></audio><button id="recDel">録音を消す</button></div>
+    <button id="pick" class="sub">音声ファイルを選ぶ</button><input type="file" id="audio" accept="audio/*,.m4a,.mp3,.wav" hidden>
     <label class="chk" id="asrBox"><input type="checkbox" id="asr"><span>話した言葉を文字にも入れる</span></label>
     <p class="note" id="asrNote"></p>
 
@@ -187,7 +191,7 @@ async function change(fn){
 }
 const ids=b=>[...Object.values(b.days),...b.stock].map(x=>x.a).filter(Boolean);
 const say=(t,bad)=>{$("msg").textContent=t;$("msg").className=bad?"bad":""};
-const lock=v=>{busy=v;["send","rec","recDel","nowDel"].forEach(i=>$(i).disabled=v);document.querySelectorAll("#stock button,#seg button").forEach(b=>b.disabled=v)};
+const lock=v=>{busy=v;["send","rec","recDel","nowDel","pick"].forEach(i=>$(i).disabled=v);document.querySelectorAll("#stock button,#seg button").forEach(b=>b.disabled=v)};
 
 function draw(){
   document.querySelectorAll("#seg button").forEach(b=>{b.setAttribute("aria-pressed",b.dataset.d===dest);if(b.dataset.d!=="s")b.querySelector("small").textContent=md(dayKey(+b.dataset.d))});
@@ -270,7 +274,9 @@ async function ready(blob,shared){
     if(shared)throw new Muted();throw e}
 }
 async function mp3(blob,shared){
-  const buf=await new OfflineAudioContext(1,44100,44100).decodeAudioData(await blob.arrayBuffer());
+  return encode(await new OfflineAudioContext(1,44100,44100).decodeAudioData(await blob.arrayBuffer()),shared);
+}
+async function encode(buf,shared){
   const R=44100,oc=new OfflineAudioContext(1,Math.ceil(buf.duration*R),R),s=oc.createBufferSource();s.buffer=buf;s.connect(oc.destination);s.start();
   const f=(await oc.startRendering()).getChannelData(0);let pk=0;for(const v of f)pk=Math.max(pk,Math.abs(v));
   /* 音声認識にマイクを取られると、録音の一部が完全な無音になる */
@@ -283,9 +289,57 @@ async function mp3(blob,shared){
   return new Uint8Array(await new Blob(out).arrayBuffer());
 }
 const why=e=>e&&e.name?`（記号：${e.name}）`:"";
+function take(bytes){clip=bytes;$("play").src=URL.createObjectURL(new Blob([clip],{type:kind(clip)}));$("heard").hidden=false;$("rec").textContent="録り直す";$("time").textContent=""}
+const sleep=ms=>new Promise(z=>setTimeout(z,ms));
+/* iPhone用。標準の録音機能は空のファイルを返すことがあるため、マイクの音を直接受け取る */
+async function tapRec(){
+  let st,cx,node,src,chunks=[],peak=0,on=true,tick,T=0,rate=0,code="";
+  const shut=()=>{try{if(node){node.onaudioprocess=null;node.disconnect()}if(src)src.disconnect()}catch(e){}if(st)st.getTracks().forEach(t=>t.stop());if(cx)cx.close().catch(()=>{});st=cx=node=src=null};
+  const wire=async c=>{
+    st=await navigator.mediaDevices.getUserMedia({audio:c});if(!on)throw 0;
+    cx=new(window.AudioContext||window.webkitAudioContext)();if(cx.state!=="running")await Promise.race([cx.resume().catch(()=>{}),sleep(1500)]);
+    rate=cx.sampleRate;chunks=[];peak=0;src=cx.createMediaStreamSource(st);node=cx.createScriptProcessor(4096,1,1);
+    node.onaudioprocess=e=>{const d=e.inputBuffer.getChannelData(0);let p=0;for(let i=0;i<d.length;i+=4){const v=Math.abs(d[i]);if(v>p)p=v}
+      if(!peak&&!p)return;if(p>peak)peak=p;chunks.push(new Float32Array(d));$("level").style.width=Math.min(100,Math.sqrt(p)*130)+"%"};
+    src.connect(node);node.connect(cx.destination);
+    for(let i=0;i<20&&on&&!peak;i++)await sleep(100);
+    const t=st.getAudioTracks()[0];code=[t.readyState,t.muted?"m":"u",cx.state,rate,chunks.length].join("-");
+    return peak>0};
+  const reset=()=>{clearInterval(tick);recd=null;$("meter").hidden=true;$("level").style.width="0";$("rec").classList.remove("on");$("rec").textContent="録音する";document.removeEventListener("visibilitychange",hide)};
+  const finish=async()=>{
+    if(!on)return;on=false;const c=chunks,r=rate;reset();shut();
+    $("rec").disabled=$("send").disabled=$("pick").disabled=true;$("time").textContent="声を整えています";
+    try{const n=c.reduce((a,b)=>a+b.length,0);if(n<r*.3)throw new Oops("録音が短すぎました。もう一度押して、「録音中」と出てから話してください。");
+      const b=new AudioBuffer({length:n,numberOfChannels:1,sampleRate:r}),d=b.getChannelData(0);let o=0;for(const x of c){d.set(x,o);o+=x.length}
+      take(await encode(b))}
+    catch(e){clear();say(e instanceof Oops?e.message:"録音を読み取れませんでした。もう一度お試しください。"+why(e),true)}
+    $("rec").disabled=$("send").disabled=$("pick").disabled=false};
+  const hide=()=>{if(document.hidden)finish()};
+  clear();say("");$("rec").classList.add("on");$("rec").textContent="止める";$("time").textContent="マイクを準備しています";$("meter").hidden=false;
+  recd={state:"recording",stop:finish};document.addEventListener("visibilitychange",hide);
+  try{
+    /* 音が来ない時は、音の補正を切ってもう一度つなぐ */
+    let ok=await wire(true);
+    if(!ok&&on){shut();await sleep(300);if(on)ok=await wire({echoCancellation:false,noiseSuppression:false,autoGainControl:false})}
+    if(!on){shut();return}
+    if(!ok){on=false;reset();shut();clear();say(`マイクから音が届きませんでした。Safariのアドレス欄の左のボタンで、マイクが消音になっていないか確かめてください。急ぐ時は「音声ファイルを選ぶ」で、ボイスメモの録音も使えます。（記号：${code}）`,true);return}
+    T=Date.now();$("time").textContent="録音中 0秒";
+    tick=setInterval(()=>{const s=Math.floor((Date.now()-T)/1000);$("time").textContent=`録音中 ${s}秒`;if(s>=60)finish()},250);
+  }catch(e){if(!on){shut();return}on=false;reset();shut();clear();
+    say((e.name==="NotAllowedError"?"マイクが許可されていません。Safariのアドレス欄の左のボタンから、このサイトのマイクを「許可」にしてください。":"マイクを使えません。電話や通話アプリを切ってから、もう一度押してください。")+why(e),true)}
+}
+$("pick").onclick=()=>{if(recd||busy)return;$("audio").click()};
+$("audio").onchange=async e=>{const f=e.target.files[0];e.target.value="";if(!f)return;
+  clear();say("");$("rec").disabled=$("send").disabled=$("pick").disabled=true;$("time").textContent="声を整えています";
+  try{if(f.size>3e7)throw new Oops("ファイルが大きすぎます。60秒までの音声を選んでください。");
+    const b=await new OfflineAudioContext(1,44100,44100).decodeAudioData(await f.arrayBuffer());
+    if(b.duration>61)throw new Oops(`この音声は${Math.round(b.duration)}秒あります。60秒までの音声を選んでください。`);take(await encode(b))}
+  catch(x){clear();say(x instanceof Oops?x.message:"この音声は読み込めませんでした。別のファイルを選んでください。"+why(x),true)}
+  $("rec").disabled=$("send").disabled=$("pick").disabled=false};
 $("rec").onclick=async()=>{
   if(recd){if(recd.state!=="inactive")recd.stop();return}
-  if(!navigator.mediaDevices||!window.MediaRecorder){say("このブラウザでは録音できません。SafariかChromeで開いてください。",true);return}
+  if(!navigator.mediaDevices||!(APPLE||window.MediaRecorder)){say("このブラウザでは録音できません。SafariかChromeで開いてください。",true);return}
+  $("play").pause();if(APPLE){if($("text").value===auto&&auto)$("text").value=auto="";return tapRec()}
   let st,m,ear=null;const parts=[],free=()=>st&&st.getTracks().forEach(t=>t.stop());
   $("play").pause();$("rec").disabled=true;
   try{st=await navigator.mediaDevices.getUserMedia({audio:true})}
@@ -295,13 +349,12 @@ $("rec").onclick=async()=>{
   const done=()=>{recd=null;$("rec").classList.remove("on");$("rec").textContent="録音する"};
   let tick;
   try{
-    const mp4=APPLE&&MediaRecorder.isTypeSupported&&MediaRecorder.isTypeSupported("audio/mp4");
-    m=mp4?new MediaRecorder(st,{mimeType:"audio/mp4"}):new MediaRecorder(st);recd=m;
+    m=new MediaRecorder(st);recd=m;
     m.ondataavailable=e=>{if(e.data&&e.data.size)parts.push(e.data)};
     m.onstop=async()=>{clearInterval(tick);const shared=!!ear,said=ear?ear.stop():Promise.resolve("");done();
       $("rec").disabled=$("send").disabled=true;$("time").textContent=shared?"声と文字を整えています":"声を整えています";
       try{const words=await said;free();
-        clip=await ready(new Blob(parts,{type:m.mimeType}),shared);$("play").src=URL.createObjectURL(new Blob([clip],{type:kind(clip)}));$("heard").hidden=false;$("rec").textContent="録り直す";$("time").textContent="";
+        take(await ready(new Blob(parts,{type:m.mimeType}),shared));
         if(shared){heardText=words;if(!words)say("声は録れましたが、文字にはできませんでした。文字は手で入れるか、声だけで送れます。");
           else if(!fill(words)&&$("text").value!==words)$("useHeard").hidden=false}}
       catch(e){free();clear();if(e instanceof Muted){ls.set("asr","off");asrDraw();say("このスマホでは、録音と文字起こしを同時にできないようです。録音だけに切り替えたので、もう一度録音してください。文字は手で入れられます。",true)}else say(e instanceof Oops?e.message:"録音を読み取れませんでした。もう一度お試しください。"+why(e),true)}

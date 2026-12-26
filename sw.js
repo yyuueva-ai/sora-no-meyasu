@@ -1,5 +1,5 @@
 // 画面の部品だけを保存し、電波がなくても開けるようにする。予報は保存しない（ページ側で前回分を持つ）
-const C="sorame-5",F=["./","manifest.webmanifest","img/sprout0.webp","img/sprout1.webp","img/sprout2.webp","img/icon-180.png"];
+const C="sorame-6",F=["./","manifest.webmanifest","img/sprout0.webp","img/sprout1.webp","img/sprout2.webp","img/icon-180.png"];
 self.addEventListener("install",e=>e.waitUntil(caches.open(C).then(c=>c.addAll(F)).then(()=>self.skipWaiting())));
 self.addEventListener("activate",e=>e.waitUntil(caches.keys().then(k=>Promise.all(k.filter(n=>n.startsWith("sorame-")&&n!==C).map(n=>caches.delete(n)))).then(()=>self.clients.claim())));
 self.addEventListener("fetch",e=>{
