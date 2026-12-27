@@ -87,6 +87,19 @@ svg text{font-size:12px;fill:var(--soft);font-family:inherit}
 .seg button[aria-pressed="true"]{background:var(--leaf);border-color:var(--leaf);color:#fff}
 .wt{margin:0 0 4px;font-size:19px;line-height:1.5;font-weight:600;overflow-wrap:anywhere}
 .word{margin:0;font-size:17px;line-height:1.75;white-space:pre-wrap;overflow-wrap:anywhere}
+.word div{position:relative}.word .li{padding-left:1.15em}.word .li::before{content:"";position:absolute;left:.25em;top:.72em;width:6px;height:6px;border-radius:50%;background:var(--leaf)}
+.pics{display:grid;grid-template-columns:1fr 1fr;gap:6px;margin:10px 0 12px;border-radius:18px;overflow:hidden}
+.pics button{border:0;padding:0;background:var(--line);aspect-ratio:1;overflow:hidden;display:block;font-size:14px;color:var(--soft)}
+.pics img{width:100%;height:100%;object-fit:cover;display:block}
+.pics.n1{grid-template-columns:1fr}.pics.n1 button{aspect-ratio:var(--r,1);max-height:460px}.pics.n3 button:first-child{grid-column:1/3;aspect-ratio:2}
+.past{display:block;margin-top:18px;border:0;background:none;padding:10px 0;min-height:44px;font-size:15px;color:var(--leaf);text-decoration:underline;text-underline-offset:4px}
+.day{border-top:1px solid var(--line);padding:16px 0 18px}.day .when{margin:0 0 6px;font-size:14px;color:var(--soft)}
+#past h3{font-size:15px;font-weight:600;margin:16px 0 8px}.months{display:flex;flex-wrap:wrap;gap:8px}
+.months button{border:1.5px solid #bfd1b4;background:var(--card);border-radius:99px;padding:8px 16px;min-height:44px;font-size:15px}.months button[aria-pressed="true"]{background:#e3eed0;color:#23452f}
+dialog{border:0;padding:0;margin:0;width:100vw;height:100dvh;max-width:none;max-height:none;background:#101a13;color:#fff}dialog[open]{display:grid;grid-template-rows:auto 1fr auto}
+dialog::backdrop{background:#101a13}dialog img{width:100%;height:100%;min-height:0;object-fit:contain}
+dialog button{border:0;background:none;color:#fff;font-size:16px;padding:14px 20px;min-height:50px}#viewX{justify-self:end;margin-top:env(safe-area-inset-top)}
+#viewN{display:flex;justify-content:space-between;align-items:center;padding-bottom:env(safe-area-inset-bottom)}#viewN button:disabled{opacity:.3}
 .play{display:inline-flex;align-items:center;gap:9px;margin-top:12px;border:1.5px solid #bfd1b4;background:var(--card);border-radius:99px;padding:9px 18px 9px 15px;font-size:15px;min-height:44px}
 .play::before{content:"";width:0;height:0;border:solid transparent;border-width:7px 0 7px 11px;border-left-color:var(--leaf)}
 .play.on::before{width:11px;height:12px;border:0;background:var(--leaf);border-radius:2px}
@@ -104,7 +117,7 @@ svg text{font-size:12px;fill:var(--soft);font-family:inherit}
     --tint0:#b9c7a4;--tint1:#cdc389;--tint2:#9db89f;--rain:#7bb6cb}
   .hero{color:#1d3a28;--deep:#1d3a28}
   .l0{background:#2c4033;color:#d3e0cc}.l1{background:#cdb95a;color:#2b2608}.l2{background:#a9cf9c;color:#16301f}
-  .rec button,.acts button,.seg button,.retry,.play,.field{border-color:#48604f}
+  .rec button,.acts button,.seg button,.retry,.play,.field,.months button{border-color:#48604f}
   .rec button[aria-pressed="true"],.seg button[aria-pressed="true"]{color:#0f1d13}
   .days button[aria-pressed="true"],.hint{background:#2b3d2c}
 }
@@ -139,10 +152,9 @@ svg text{font-size:12px;fill:var(--soft);font-family:inherit}
   </section>
 
   <section id="wordBox" hidden>
-    <h2>今日のひとこと</h2>
-    <h3 class="wt" id="wordT" hidden></h3>
-    <p class="word" id="word"></p>
-    <button class="play" id="play" hidden>声を聞く</button>
+    <div id="wordNow"><h2>今日のひとこと</h2><div id="post"></div></div>
+    <button class="past" id="pastOpen" aria-expanded="false" aria-controls="past" hidden>前の日の投稿を見る</button>
+    <div id="past" hidden></div>
   </section>
 
   <div class="hint" id="hint" hidden><p>ホーム画面に追加してから記録を始めてください。Safariの共有ボタンから「ホーム画面に追加」を選びます。</p></div>
@@ -183,6 +195,7 @@ svg text{font-size:12px;fill:var(--soft);font-family:inherit}
 
   <p class="foot"><span id="stamp"></span>大阪市の予報 <a href="https://open-meteo.com/" rel="noopener">Weather data by Open-Meteo.com</a>（CC BY 4.0）を加工して表示</p>
 </main>
+<dialog id="view" aria-label="写真"><button id="viewX">閉じる</button><img id="viewI" alt=""><div id="viewN"><button id="viewP">前へ</button><span id="viewC"></span><button id="viewF">次へ</button></div></dialog>
 <script>
 "use strict";
 const API="https://api.open-meteo.com/v1/forecast?latitude=34.65&longitude=135.53&hourly=pressure_msl,precipitation&timezone=Asia%2FTokyo&past_days=2&forecast_days=8";
@@ -340,7 +353,7 @@ async function load(f){
 }
 /* 今日のひとこと。暗号化された箱 msg/box.json を合言葉で開く。読んだかどうかはどこにも送らない */
 const b64=x=>Uint8Array.from(atob(x),c=>c.charCodeAt(0)),u64=x=>btoa(String.fromCharCode(...x));
-let wordRun=0,voice=null,voiceId=null;
+let wordRun=0;
 async function wordKey(w,salt){
   if(!w.key||w.salt!==salt){
     const m=await crypto.subtle.importKey("raw",new TextEncoder().encode(w.pass),"PBKDF2",false,["deriveBits"]);
@@ -358,7 +371,49 @@ function pickWord(o){
     m.day=k;m.id=x.id;m.seen=m.seen.filter(i=>st.some(q=>q.id===i)).concat(x.id);store.set("sorame.stock",m)}
   return x;
 }
-function stopVoice(){if(voice){voice.pause();voice.currentTime=0}$("play").textContent="声を聞く";$("play").classList.remove("on")}
+/* 写真と声。開いた分だけ読み込み、同じものは二度読まない */
+const okId=i=>/^[a-z0-9]{12}$/.test(i||""),media=new Map();let wkey=null,box_=null,playing=null,shown="",shownPast="";
+function loadMedia(id,photo){
+  if(!media.has(id)){const k=wkey,p=(async()=>{const r=await fetch(`msg/${id}.bin`);if(!r.ok)throw 0;const m=await unseal(k,new Uint8Array(await r.arrayBuffer()));
+      const h=new Uint8Array(m,0,8),mp4=h[4]===0x66&&h[5]===0x74&&h[6]===0x79&&h[7]===0x70;return URL.createObjectURL(new Blob([m],{type:photo?"image/jpeg":mp4?"audio/mp4":"audio/mpeg"}))})();
+    media.set(id,p);p.catch(()=>media.delete(id))}
+  return media.get(id);
+}
+function forget(){stopVoice();for(const p of media.values())p.then(u=>URL.revokeObjectURL(u)).catch(()=>{});media.clear();wkey=box_=null;shown=shownPast="";$("post").replaceChildren();$("past").replaceChildren();$("past").hidden=true;$("pastOpen").setAttribute("aria-expanded","false");$("pastOpen").textContent="前の日の投稿を見る"}
+function stopVoice(){if(!playing)return;const{a,b}=playing;playing=null;a.pause();a.currentTime=0;b.textContent="声を聞く";b.classList.remove("on")}
+function textOf(t){const e=el("div","word");t.split("\n").forEach(l=>{const m=/^\s*[・•\-]\s*(.+)$/.exec(l);e.append(m?el("div","li",m[1]):el("div","",l||"\u00a0"))});return e}
+let vs=[],vi=0;
+function look(){loadMedia(vs[vi].id,true).then(u=>$("viewI").src=u).catch(()=>{});$("viewI").alt=`写真 ${vi+1}枚目`;$("viewC").textContent=vs.length>1?`${vi+1} / ${vs.length}`:"";$("viewP").disabled=vi===0;$("viewF").disabled=vi===vs.length-1;$("viewN").style.visibility=vs.length>1?"":"hidden"}
+$("viewX").onclick=()=>$("view").close();$("view").onclose=()=>$("viewI").removeAttribute("src");$("viewP").onclick=()=>{if(vi>0){vi--;look()}};$("viewF").onclick=()=>{if(vi<vs.length-1){vi++;look()}};
+const eye="IntersectionObserver"in window?new IntersectionObserver(l=>l.forEach(e=>{if(e.isIntersecting){eye.unobserve(e.target);e.target.go()}}),{rootMargin:"300px"}):null;
+/* 1つの投稿。近くまで来てから写真と声を読み込む */
+function card(x,when){
+  const c=el("article",when?"day":""),jobs=[];if(when)c.append(el("p","when",when));if(x.h)c.append(el("h3","wt",x.h));
+  const ps=(Array.isArray(x.p)?x.p:[]).filter(q=>okId(q.id)).slice(0,4);
+  if(ps.length){const g=el("div","pics n"+ps.length);ps.forEach((q,i)=>{const b=el("button");b.setAttribute("aria-label",`写真 ${i+1}枚目を大きく見る`);if(ps.length===1&&q.w&&q.h)b.style.setProperty("--r",Math.min(1.9,Math.max(.75,q.w/q.h)));
+      const get=()=>{b.textContent="";loadMedia(q.id,true).then(u=>{const m=el("img");m.src=u;m.alt=`写真 ${i+1}枚目`;b.replaceChildren(m);b.onclick=()=>{vs=ps;vi=i;look();$("view").showModal()}}).catch(()=>{b.textContent="読み込めませんでした。押すともう一度試します";b.onclick=get})};jobs.push(get);g.append(b)});c.append(g)}
+  if(x.t)c.append(textOf(x.t));
+  if(okId(x.a)){const b=el("button","play","声を聞く");b.disabled=true;let a=null;
+    const get=()=>{b.disabled=true;b.textContent="声を読み込んでいます";loadMedia(x.a).then(u=>{a=new Audio(u);a.onended=stopVoice;b.disabled=false;b.textContent="声を聞く"}).catch(()=>{b.disabled=false;b.textContent="声を読み込めませんでした。もう一度"})};
+    b.onclick=()=>{if(!a){get();return}if(playing&&playing.a===a){stopVoice();return}stopVoice();a.play().then(()=>{playing={a,b};b.textContent="止める";b.classList.add("on")}).catch(()=>{})};jobs.push(get);c.append(b)}
+  c.go=()=>jobs.forEach(f=>f());if(eye&&when)eye.observe(c);else c.go();
+  return c;
+}
+const label=k=>{const t=D(k);return`${t.m}月${t.d}日（${t.w}）`};
+const list=(days,to)=>Object.keys(days).filter(k=>/^\d{4}-\d\d-\d\d$/.test(k)&&k<dayKey(0)).sort().reverse().forEach(k=>to.append(card(days[k],label(k))));
+function drawPast(){
+  const o=box_,sig=dayKey(0)+JSON.stringify([o.days,o.months]);if(sig===shownPast)return;shownPast=sig;stopVoice();
+  const w=$("past");w.replaceChildren();list(o.days||{},w);
+  const ms=(o.months||[]).filter(m=>/^\d{4}-\d\d$/.test(m)).sort().reverse();
+  if(ms.length){const g=el("div","months"),out=el("div");w.append(el("h3","","もっと前の投稿"),g,out);
+    ms.forEach(m=>{const b=el("button","",`${+m.slice(0,4)}年${+m.slice(5)}月`);b.setAttribute("aria-pressed","false");
+      b.onclick=async()=>{const on=b.getAttribute("aria-pressed")==="true";stopVoice();g.querySelectorAll("button").forEach(q=>q.setAttribute("aria-pressed","false"));out.replaceChildren();if(on)return;
+        b.setAttribute("aria-pressed","true");out.append(el("p","note","読み込んでいます"));
+        try{const r=await fetch(`msg/old-${m}.json?t=${Date.now()}`,{cache:"no-store"});if(!r.ok)throw 0;const q=await r.json(),z=JSON.parse(new TextDecoder().decode(await unseal(wkey,b64(q.data))));
+          if(b.getAttribute("aria-pressed")!=="true")return;out.replaceChildren();list(z.days||{},out)}
+        catch(e){if(b.getAttribute("aria-pressed")==="true"){out.replaceChildren(el("p","note","読み込めませんでした。電波のよい所で、もう一度押してください。"));b.setAttribute("aria-pressed","false")}}};g.append(b)})}
+}
+$("pastOpen").onclick=()=>{const on=$("past").hidden;if(on)drawPast();else stopVoice();$("past").hidden=!on;$("pastOpen").setAttribute("aria-expanded",on);$("pastOpen").textContent=on?"前の日の投稿を閉じる":"前の日の投稿を見る"};
 async function words(){
   const run=++wordRun,w=store.get("sorame.word",null);$("passDel").hidden=!w;
   if(!w){$("wordBox").hidden=true;return""}
@@ -370,21 +425,13 @@ async function words(){
   let o,key;try{key=await wordKey(w,box.salt);o=JSON.parse(new TextDecoder().decode(await unseal(key,b64(box.data))))}
   catch(e){if(run===wordRun)$("wordBox").hidden=true;return"bad"}
   if(run!==wordRun||!store.get("sorame.word",null))return"";
-  store.set("sorame.word",w);
-  const x=pickWord(o);$("wordBox").hidden=!x;if(!x){stopVoice();return"ok"}
-  $("wordT").textContent=x.h||"";$("wordT").hidden=!x.h;$("word").textContent=x.t||"";$("word").hidden=!x.t;
-  const a=/^[a-z0-9]{12}$/.test(x.a||"")?x.a:null;
-  if(a!==voiceId){stopVoice();if(voice)URL.revokeObjectURL(voice.src);voice=null;voiceId=null;$("play").hidden=true}
-  if(a&&!voice){try{
-    const r=await fetch(`msg/${a}.bin`);if(!r.ok)throw 0;
-    const m=await unseal(key,new Uint8Array(await r.arrayBuffer()));if(run!==wordRun)return"";
-    const h=new Uint8Array(m,0,8),mp4=h[4]===0x66&&h[5]===0x74&&h[6]===0x79&&h[7]===0x70;
-    voice=new Audio(URL.createObjectURL(new Blob([m],{type:mp4?"audio/mp4":"audio/mpeg"})));voiceId=a;voice.onended=stopVoice;$("play").hidden=false;
-  }catch(e){if(run===wordRun&&!x.t){$("word").hidden=false;$("word").textContent="声を読み込めませんでした。あとでもう一度開いてください。"}}}
+  store.set("sorame.word",w);wkey=key;box_=o;
+  const x=pickWord(o),past=Object.keys(o.days||{}).some(k=>k<dayKey(0))||(o.months||[]).length>0,sig=x?dayKey(0)+JSON.stringify(x):"";
+  $("wordBox").hidden=!x&&!past;$("wordNow").hidden=!x;$("pastOpen").hidden=!past;if(!past)$("past").hidden=true;
+  if(sig!==shown){shown=sig;stopVoice();$("post").replaceChildren();if(x)$("post").append(card(x))}
+  if(!$("past").hidden)drawPast();
   return"ok";
 }
-$("play").onclick=()=>{if(!voice)return;if(!voice.paused){stopVoice();return}
-  voice.play().then(()=>{$("play").textContent="止める";$("play").classList.add("on")}).catch(stopVoice)};
 $("passSet").onclick=async()=>{
   const v=$("pass").value.toLowerCase().replace(/[^a-z0-9]/g,"");if(!v){$("passMsg").textContent="合言葉を入れてください。";return}
   const old=store.get("sorame.word",null);store.set("sorame.word",{pass:v});$("passMsg").textContent="確認しています";
@@ -393,7 +440,7 @@ $("passSet").onclick=async()=>{
   $("pass").value="";
   $("passMsg").textContent=r==="ok"?"設定できました。「今日のひとこと」に出ます。":r==="none"?"合言葉を保存しました。ひとことが届くと出ます。":"合言葉を保存しました。電波のよい所で開くと出ます。";
 };
-$("passDel").onclick=()=>{["word","box","stock"].forEach(k=>localStorage.removeItem("sorame."+k));stopVoice();voiceId=null;voice=null;$("play").hidden=true;words();$("passMsg").textContent="ひとことを出さないようにしました。"};
+$("passDel").onclick=()=>{["word","box","stock"].forEach(k=>localStorage.removeItem("sorame."+k));forget();words();$("passMsg").textContent="ひとことを出さないようにしました。"};
 async function refresh(){
   if(busy)return;busy=true;if(!data)render();
   const c=new AbortController(),to=setTimeout(()=>c.abort(),12000);
