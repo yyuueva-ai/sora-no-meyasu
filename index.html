@@ -154,7 +154,7 @@ dialog button{border:0;background:none;color:#fff;font-size:16px;padding:14px 20
   </section>
 
   <section id="wordBox" hidden>
-    <div id="wordNow"><h2>今日のひとこと</h2><div id="post"></div></div>
+    <div id="wordNow"><h2 id="wordH">今日のひとこと</h2><div id="post"></div></div>
     <button class="past" id="pastOpen" aria-expanded="false" aria-controls="past" hidden>前の日の投稿を見る</button>
     <div id="past" hidden></div>
   </section>
@@ -364,10 +364,15 @@ async function wordKey(w,salt){
   return crypto.subtle.importKey("raw",b64(w.key),"AES-GCM",false,["decrypt"]);
 }
 const unseal=(k,a)=>crypto.subtle.decrypt({name:"AES-GCM",iv:a.slice(0,12)},k,a.slice(12));
+/* 次の投稿が入るまで前の日の分を出しておく。丸1日入れ忘れたら作り置き、それもなければ最後の投稿 */
 function pickWord(o){
-  const k=dayKey(0),d=o.days&&o.days[k];if(d)return d;
+  const k=dayKey(0),days=o.days||{};for(const q of[k,dayKey(-1)])if(days[q])return{x:days[q],k:q};
+  const x=pickStock(o,k);if(x)return{x,k:null};
+  const q=Object.keys(days).filter(q=>/^\d{4}-\d\d-\d\d$/.test(q)&&q<k&&q>=dayKey(-30)).sort().pop();return q?{x:days[q],k:q}:{x:null,k:null};
+}
+function pickStock(o,k){
   const st=(o.stock||[]);if(!st.length)return null;
-  /* 入れ忘れの日は作り置きを上から順に。同じ日は同じものを出す */
+  /* 作り置きは上から順に。同じ日は同じものを出す */
   const m=store.get("sorame.stock",{seen:[]});let x=m.day===k&&st.find(q=>q.id===m.id);
   if(!x){x=st.find(q=>!m.seen.includes(q.id));if(!x){m.seen=[];x=st[0]}
     m.day=k;m.id=x.id;m.seen=m.seen.filter(i=>st.some(q=>q.id===i)).concat(x.id);store.set("sorame.stock",m)}
@@ -392,7 +397,7 @@ async function openIn(jwk,e){
   return JSON.parse(new TextDecoder().decode(await crypto.subtle.decrypt({name:"AES-GCM",iv:a.slice(0,12)},k,a.slice(12))));
 }
 /* 写真と声。開いた分だけ読み込み、同じものは二度読まない */
-const okId=i=>/^[a-z0-9]{12}$/.test(i||""),media=new Map();let wkey=null,box_=null,playing=null,shown="",shownPast="";
+const okId=i=>/^[a-z0-9]{12}$/.test(i||""),media=new Map();let wkey=null,box_=null,playing=null,shown="",shownPast="",nowK=null;
 function loadMedia(id,photo,own){
   if(!media.has(id)){const pk=wkey,p=(async()=>{const k=own?await crypto.subtle.importKey("raw",b64(own),"AES-GCM",false,["decrypt"]):pk;const r=await fetch(`msg/${id}.bin`);if(!r.ok)throw 0;const m=await unseal(k,new Uint8Array(await r.arrayBuffer()));
       const h=new Uint8Array(m,0,8),mp4=h[4]===0x66&&h[5]===0x74&&h[6]===0x79&&h[7]===0x70;return URL.createObjectURL(new Blob([m],{type:photo?"image/jpeg":mp4?"audio/mp4":"audio/mpeg"}))})();
@@ -420,9 +425,9 @@ function card(x,when){
   return c;
 }
 const label=k=>{const t=D(k);return`${t.m}月${t.d}日（${t.w}）`};
-const list=(days,to)=>Object.keys(days).filter(k=>/^\d{4}-\d\d-\d\d$/.test(k)&&k<dayKey(0)).sort().reverse().forEach(k=>to.append(card(days[k],label(k))));
+const list=(days,to)=>Object.keys(days).filter(k=>/^\d{4}-\d\d-\d\d$/.test(k)&&k<dayKey(0)&&k!==nowK).sort().reverse().forEach(k=>to.append(card(days[k],label(k))));
 function drawPast(){
-  const o=box_,sig=dayKey(0)+JSON.stringify([o.days,o.months]);if(sig===shownPast)return;shownPast=sig;stopVoice();
+  const o=box_,sig=dayKey(0)+nowK+JSON.stringify([o.days,o.months]);if(sig===shownPast)return;shownPast=sig;stopVoice();
   const w=$("past");w.replaceChildren();const lim=dayKey(-30),near={},far={};for(const[k,v]of Object.entries(o.days||{}))(k<lim?far:near)[k]=v;list(near,w);
   const ms=[...new Set([...(o.months||[]),...Object.keys(far).map(k=>k.slice(0,7))])].filter(m=>/^\d{4}-\d\d$/.test(m)).sort().reverse();
   if(ms.length){const g=el("div","months"),out=el("div");w.append(el("h3","","もっと前の投稿"),g,out);
@@ -451,7 +456,8 @@ async function words(){
     o.days=o.days||{};o.stock=o.stock||[];for(const e of(q&&q.e)||[])try{applyOp(o.days,o.stock,await openIn(o.ck,e))}catch(x){}
     if(run!==wordRun||!store.get("sorame.word",null))return""}
   store.set("sorame.word",w);wkey=key;box_=o;
-  const x=pickWord(o),past=Object.keys(o.days||{}).some(k=>k<dayKey(0))||(o.months||[]).length>0,sig=x?dayKey(0)+JSON.stringify(x):"";
+  const{x,k:nk}=pickWord(o);nowK=nk;$("wordH").textContent=(!nk||nk===dayKey(0)?"今日":nk===dayKey(-1)?"昨日":label(nk))+"のひとこと";
+  const past=Object.keys(o.days||{}).some(k=>k<dayKey(0)&&k!==nk)||(o.months||[]).length>0,sig=x?dayKey(0)+JSON.stringify(x):"";
   $("wordBox").hidden=!x&&!past;$("wordNow").hidden=!x;$("pastOpen").hidden=!past;if(!past)$("past").hidden=true;
   if(sig!==shown){shown=sig;stopVoice();$("post").replaceChildren();if(x)$("post").append(card(x))}
   if(!$("past").hidden)drawPast();

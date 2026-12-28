@@ -107,6 +107,7 @@ details{border-top:1px solid var(--line);margin-top:28px}summary{padding:14px 0;
     <div class="seg" id="seg">
       <button data-d="0">今日<small></small></button><button data-d="1">明日<small></small></button><button data-d="s">作り置き<small>忘れた日用</small></button>
     </div>
+    <p class="note" id="late" hidden>朝4時までは、寝る前の日を「今日」として送ります。</p>
     <div class="now" id="now" hidden><b id="nowTitle"></b><p id="nowText"></p><div class="row"><span class="note" id="nowInfo"></span><button id="nowDel">消す</button></div></div>
 
     <h2><label for="title">タイトル（なくても大丈夫）</label></h2>
@@ -151,7 +152,7 @@ details{border-top:1px solid var(--line);margin-top:28px}summary{padding:14px 0;
     <p id="msg" role="status"></p>
 
     <h2>作り置き <span class="note" id="stockN"></span></h2>
-    <p class="note">その日の一言がない時に、上から順番に出ます。全部出たら最初に戻ります。</p>
+    <p class="note">投稿は、次の投稿が入るまで翌日も出ます。丸1日入れ忘れた時に、作り置きが上から順番に出ます。全部出たら最初に戻ります。</p>
     <ul class="stock" id="stock"></ul>
 
     <details>
@@ -174,7 +175,8 @@ const $=id=>document.getElementById(id),ls={get:k=>{try{return localStorage.getI
 const te=new TextEncoder(),td=new TextDecoder();
 const b64=x=>Uint8Array.from(atob(x.replace(/\s/g,"")),c=>c.charCodeAt(0));
 const u64=a=>{let s="";for(let i=0;i<a.length;i+=8192)s+=String.fromCharCode(...a.subarray(i,i+8192));return btoa(s)};
-const dayKey=n=>new Date(Date.now()+(9+24*n)*36e5).toISOString().slice(0,10),md=k=>`${+k.slice(5,7)}/${+k.slice(8)}`;
+/* 朝4時までは前の日として扱う（寝る前に話した分を、その日の投稿にする） */
+const dayKey=n=>new Date(Date.now()+(5+24*n)*36e5).toISOString().slice(0,10),md=k=>`${+k.slice(5,7)}/${+k.slice(8)}`;
 const norm=v=>v.toLowerCase().replace(/[^a-z0-9]/g,""),show=v=>v.match(/.{1,4}/g).join("-");
 const rnd=(n,abc)=>{let o="";while(o.length<n)for(const b of crypto.getRandomValues(new Uint8Array(n*2)))if(o.length<n&&b<Math.floor(256/abc.length)*abc.length)o+=abc[b%abc.length];return o};
 let auto="",heardText="",key=null,box=null,dest="0",clip=null,busy=false,recd=null,openDay=dayKey(0);
@@ -262,7 +264,7 @@ const lock=v=>{busy=v;["send","rec","recDel","nowDel","pick","picAdd"].forEach(i
 
 const gist=x=>x.t||"（"+[(x.p||[]).length?`写真${x.p.length}枚`:"",x.a?"声":""].filter(Boolean).join("と")+"だけ）",also=x=>x.t?[(x.p||[]).length?`写真${x.p.length}枚`:"",x.a?"声":""].filter(Boolean).join("と"):"";
 function draw(){
-  document.querySelectorAll("#seg button").forEach(b=>{b.setAttribute("aria-pressed",b.dataset.d===dest);if(b.dataset.d!=="s")b.querySelector("small").textContent=md(dayKey(+b.dataset.d))});
+  document.querySelectorAll("#seg button").forEach(b=>{b.setAttribute("aria-pressed",b.dataset.d===dest);if(b.dataset.d!=="s")b.querySelector("small").textContent=md(dayKey(+b.dataset.d))});$("late").hidden=new Date(Date.now()+9*36e5).getUTCHours()>=4;
   const x=dest==="s"?null:box.days[dayKey(+dest)];$("now").hidden=!x;
   if(x){$("nowTitle").textContent=x.h||"";$("nowTitle").hidden=!x.h;$("nowText").textContent=gist(x);$("nowInfo").textContent=(also(x)?also(x)+"あり。":"")+"このあと送ると、この投稿に足します。文字と声は、新しく入れた方に変わります。"}
   $("send").textContent=dest==="s"?"作り置きに入れる":dest==="1"?(x?"明日の投稿に足す":"明日の一言として送る"):x?"今日の投稿に足す":"今日の一言として送る";

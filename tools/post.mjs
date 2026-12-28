@@ -7,7 +7,7 @@ import {dirname,join,resolve} from "node:path";import {fileURLToPath} from "node
 const ROOT=resolve(dirname(fileURLToPath(import.meta.url)),".."),IN=join(ROOT,"msg/in.json"),te=new TextEncoder(),b64=a=>Buffer.from(a).toString("base64");
 const git=(...a)=>x("git",["-C",ROOT,...a],{encoding:"utf8",stdio:["ignore","pipe","pipe"]}).trim();
 const o={photo:[]},a=process.argv.slice(2);for(let i=0;i<a.length;i++){const k=a[i].replace(/^--/,"");if(k==="dry")o.dry=true;else if(k==="photo")o.photo.push(resolve(a[++i]));else if(["day","title","text-file","clear","drop"].includes(k))o[k]=a[++i];else{console.error("わからない指定: "+a[i]);process.exit(2)}}
-const jst=n=>new Date(Date.now()+(9+24*n)*36e5).toISOString().slice(0,10),day={today:jst(0),tomorrow:jst(1)}[o.day]||o.day;
+const jst=n=>new Date(Date.now()+(5+24*n)*36e5).toISOString().slice(0,10),/* 日本時間。朝4時までは前の日 */day={today:jst(0),tomorrow:jst(1)}[o.day]||o.day;
 const die=m=>{console.error("中止: "+m);process.exit(1)};
 if(day!=="stock"&&!/^\d{4}-\d\d-\d\d$/.test(day||""))die("--day に today / tomorrow / YYYY-MM-DD / stock を指定");
 const text=o["text-file"]?rd(o["text-file"],"utf8").replace(/\r/g,"").trim():"",title=(o.title||"").trim();
