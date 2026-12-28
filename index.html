@@ -373,10 +373,28 @@ function pickWord(o){
     m.day=k;m.id=x.id;m.seen=m.seen.filter(i=>st.some(q=>q.id===i)).concat(x.id);store.set("sorame.stock",m)}
   return x;
 }
+/* Claudeから届いた投稿を、その日の投稿に重ねる。書かれていない所は元のまま残す */
+function applyOp(days,stock,o){
+  const ps=(Array.isArray(o.p)?o.p:[]).filter(q=>q&&/^[a-z0-9]{12}$/.test(q.id||""));
+  if(o.stock){if(o.id&&!stock.some(q=>q.id===o.id))stock.push({id:o.id,...(o.h?{h:o.h}:{}),t:o.t||"",a:null,...(ps.length?{p:ps}:{})});return}
+  if(!/^\d{4}-\d\d-\d\d$/.test(o.day||""))return;
+  const c=o.clear||[],x=c.includes("all")?{t:"",a:null}:{t:"",a:null,...(days[o.day]||{})};
+  if(c.includes("h"))delete x.h;if(c.includes("t"))x.t="";if(c.includes("a"))x.a=null;if(c.includes("p"))delete x.p;
+  if(Array.isArray(o.drop)&&x.p)x.p=x.p.filter((q,i)=>!o.drop.includes(i+1));
+  if(o.h)x.h=o.h;if(o.t)x.t=o.t;if(ps.length)x.p=[...(x.p||[]),...ps].slice(0,8);if(x.p&&!x.p.length)delete x.p;
+  if(x.t||x.a||x.p||x.h)days[o.day]=x;else delete days[o.day];
+}
+/* 受け口用の鍵で1件を開く。閉じる側（Claude）は公開鍵しか持たないので、中は読めない */
+async function openIn(jwk,e){
+  const C={name:"ECDH",namedCurve:"P-256"},priv=await crypto.subtle.importKey("jwk",jwk,C,false,["deriveBits"]),pub=await crypto.subtle.importKey("raw",b64(e.epk),C,false,[]);
+  const h=await crypto.subtle.importKey("raw",await crypto.subtle.deriveBits({name:"ECDH",public:pub},priv,256),"HKDF",false,["deriveKey"]);
+  const k=await crypto.subtle.deriveKey({name:"HKDF",hash:"SHA-256",salt:new Uint8Array(0),info:new TextEncoder().encode("sorame-in")},h,{name:"AES-GCM",length:256},false,["decrypt"]),a=b64(e.data);
+  return JSON.parse(new TextDecoder().decode(await crypto.subtle.decrypt({name:"AES-GCM",iv:a.slice(0,12)},k,a.slice(12))));
+}
 /* 写真と声。開いた分だけ読み込み、同じものは二度読まない */
 const okId=i=>/^[a-z0-9]{12}$/.test(i||""),media=new Map();let wkey=null,box_=null,playing=null,shown="",shownPast="";
-function loadMedia(id,photo){
-  if(!media.has(id)){const k=wkey,p=(async()=>{const r=await fetch(`msg/${id}.bin`);if(!r.ok)throw 0;const m=await unseal(k,new Uint8Array(await r.arrayBuffer()));
+function loadMedia(id,photo,own){
+  if(!media.has(id)){const pk=wkey,p=(async()=>{const k=own?await crypto.subtle.importKey("raw",b64(own),"AES-GCM",false,["decrypt"]):pk;const r=await fetch(`msg/${id}.bin`);if(!r.ok)throw 0;const m=await unseal(k,new Uint8Array(await r.arrayBuffer()));
       const h=new Uint8Array(m,0,8),mp4=h[4]===0x66&&h[5]===0x74&&h[6]===0x79&&h[7]===0x70;return URL.createObjectURL(new Blob([m],{type:photo?"image/jpeg":mp4?"audio/mp4":"audio/mpeg"}))})();
     media.set(id,p);p.catch(()=>media.delete(id))}
   return media.get(id);
@@ -385,15 +403,15 @@ function forget(){stopVoice();for(const p of media.values())p.then(u=>URL.revoke
 function stopVoice(){if(!playing)return;const{a,b}=playing;playing=null;a.pause();a.currentTime=0;b.textContent="声を聞く";b.classList.remove("on")}
 function textOf(t){const e=el("div","word");t.split("\n").forEach(l=>{const m=/^\s*[・•\-]\s*(.+)$/.exec(l);e.append(m?el("div","li",m[1]):el("div","",l||"\u00a0"))});return e}
 let vs=[],vi=0;
-function look(){loadMedia(vs[vi].id,true).then(u=>$("viewI").src=u).catch(()=>{});$("viewI").alt=`写真 ${vi+1}枚目`;$("viewC").textContent=vs.length>1?`${vi+1} / ${vs.length}`:"";$("viewP").disabled=vi===0;$("viewF").disabled=vi===vs.length-1;$("viewN").style.visibility=vs.length>1?"":"hidden"}
+function look(){loadMedia(vs[vi].id,true,vs[vi].k).then(u=>$("viewI").src=u).catch(()=>{});$("viewI").alt=`写真 ${vi+1}枚目`;$("viewC").textContent=vs.length>1?`${vi+1} / ${vs.length}`:"";$("viewP").disabled=vi===0;$("viewF").disabled=vi===vs.length-1;$("viewN").style.visibility=vs.length>1?"":"hidden"}
 $("viewX").onclick=()=>$("view").close();$("view").onclose=()=>$("viewI").removeAttribute("src");$("viewP").onclick=()=>{if(vi>0){vi--;look()}};$("viewF").onclick=()=>{if(vi<vs.length-1){vi++;look()}};
 const eye="IntersectionObserver"in window?new IntersectionObserver(l=>l.forEach(e=>{if(e.isIntersecting){eye.unobserve(e.target);e.target.go()}}),{rootMargin:"300px"}):null;
 /* 1つの投稿。近くまで来てから写真と声を読み込む */
 function card(x,when){
   const c=el("article",when?"day":""),jobs=[];if(when)c.append(el("p","when",when));if(x.h)c.append(el("h3","wt",x.h));
-  const ps=(Array.isArray(x.p)?x.p:[]).filter(q=>okId(q.id)).slice(0,4);
-  if(ps.length){const g=el("div","pics n"+ps.length);ps.forEach((q,i)=>{const b=el("button");b.setAttribute("aria-label",`写真 ${i+1}枚目を大きく見る`);if(ps.length===1&&q.w&&q.h)b.style.setProperty("--r",Math.min(1.9,Math.max(.75,q.w/q.h)));
-      const get=()=>{b.textContent="";loadMedia(q.id,true).then(u=>{const m=el("img");m.src=u;m.alt=`写真 ${i+1}枚目`;b.replaceChildren(m);b.onclick=()=>{vs=ps;vi=i;look();$("view").showModal()}}).catch(()=>{b.textContent="読み込めませんでした。押すともう一度試します";b.onclick=get})};jobs.push(get);g.append(b)});c.append(g)}
+  const ps=(Array.isArray(x.p)?x.p:[]).filter(q=>okId(q.id)).slice(0,8);
+  if(ps.length){const g=el("div","pics n"+Math.min(ps.length,4));ps.forEach((q,i)=>{const b=el("button");b.setAttribute("aria-label",`写真 ${i+1}枚目を大きく見る`);if(ps.length===1&&q.w&&q.h)b.style.setProperty("--r",Math.min(1.9,Math.max(.75,q.w/q.h)));
+      const get=()=>{b.textContent="";loadMedia(q.id,true,q.k).then(u=>{const m=el("img");m.src=u;m.alt=`写真 ${i+1}枚目`;b.replaceChildren(m);b.onclick=()=>{vs=ps;vi=i;look();$("view").showModal()}}).catch(()=>{b.textContent="読み込めませんでした。押すともう一度試します";b.onclick=get})};jobs.push(get);g.append(b)});c.append(g)}
   if(x.t)c.append(textOf(x.t));
   if(okId(x.a)){const b=el("button","play","声を聞く");b.disabled=true;let a=null;
     const get=()=>{b.disabled=true;b.textContent="声を読み込んでいます";loadMedia(x.a).then(u=>{a=new Audio(u);a.onended=stopVoice;b.disabled=false;b.textContent="声を聞く"}).catch(()=>{b.disabled=false;b.textContent="声を読み込めませんでした。もう一度"})};
@@ -405,13 +423,14 @@ const label=k=>{const t=D(k);return`${t.m}月${t.d}日（${t.w}）`};
 const list=(days,to)=>Object.keys(days).filter(k=>/^\d{4}-\d\d-\d\d$/.test(k)&&k<dayKey(0)).sort().reverse().forEach(k=>to.append(card(days[k],label(k))));
 function drawPast(){
   const o=box_,sig=dayKey(0)+JSON.stringify([o.days,o.months]);if(sig===shownPast)return;shownPast=sig;stopVoice();
-  const w=$("past");w.replaceChildren();list(o.days||{},w);
-  const ms=(o.months||[]).filter(m=>/^\d{4}-\d\d$/.test(m)).sort().reverse();
+  const w=$("past");w.replaceChildren();const lim=dayKey(-30),near={},far={};for(const[k,v]of Object.entries(o.days||{}))(k<lim?far:near)[k]=v;list(near,w);
+  const ms=[...new Set([...(o.months||[]),...Object.keys(far).map(k=>k.slice(0,7))])].filter(m=>/^\d{4}-\d\d$/.test(m)).sort().reverse();
   if(ms.length){const g=el("div","months"),out=el("div");w.append(el("h3","","もっと前の投稿"),g,out);
     ms.forEach(m=>{const b=el("button","",`${+m.slice(0,4)}年${+m.slice(5)}月`);b.setAttribute("aria-pressed","false");
       b.onclick=async()=>{const on=b.getAttribute("aria-pressed")==="true";stopVoice();g.querySelectorAll("button").forEach(q=>q.setAttribute("aria-pressed","false"));out.replaceChildren();if(on)return;
         b.setAttribute("aria-pressed","true");out.append(el("p","note","読み込んでいます"));
-        try{const r=await fetch(`msg/old-${m}.json?t=${Date.now()}`,{cache:"no-store"});if(!r.ok)throw 0;const q=await r.json(),z=JSON.parse(new TextDecoder().decode(await unseal(wkey,b64(q.data))));
+        try{let z={days:{}};if((o.months||[]).includes(m)){const r=await fetch(`msg/old-${m}.json?t=${Date.now()}`,{cache:"no-store"});if(!r.ok)throw 0;const q=await r.json();z=JSON.parse(new TextDecoder().decode(await unseal(wkey,b64(q.data))))}
+          z.days={...z.days,...Object.fromEntries(Object.entries(far).filter(([k])=>k.startsWith(m)))};
           if(b.getAttribute("aria-pressed")!=="true")return;out.replaceChildren();list(z.days||{},out)}
         catch(e){if(b.getAttribute("aria-pressed")==="true"){out.replaceChildren(el("p","note","読み込めませんでした。電波のよい所で、もう一度押してください。"));b.setAttribute("aria-pressed","false")}}};g.append(b)})}
 }
@@ -427,6 +446,10 @@ async function words(){
   let o,key;try{key=await wordKey(w,box.salt);o=JSON.parse(new TextDecoder().decode(await unseal(key,b64(box.data))))}
   catch(e){if(run===wordRun)$("wordBox").hidden=true;return"bad"}
   if(run!==wordRun||!store.get("sorame.word",null))return"";
+  if(o.ck){let q=store.get("sorame.in",null);
+    try{const r=await fetch("msg/in.json?t="+Date.now(),{cache:"no-store"});if(r.ok){q=await r.json();store.set("sorame.in",q)}else if(r.status===404){q=null;localStorage.removeItem("sorame.in")}}catch(e){}
+    o.days=o.days||{};o.stock=o.stock||[];for(const e of(q&&q.e)||[])try{applyOp(o.days,o.stock,await openIn(o.ck,e))}catch(x){}
+    if(run!==wordRun||!store.get("sorame.word",null))return""}
   store.set("sorame.word",w);wkey=key;box_=o;
   const x=pickWord(o),past=Object.keys(o.days||{}).some(k=>k<dayKey(0))||(o.months||[]).length>0,sig=x?dayKey(0)+JSON.stringify(x):"";
   $("wordBox").hidden=!x&&!past;$("wordNow").hidden=!x;$("pastOpen").hidden=!past;if(!past)$("past").hidden=true;
@@ -442,7 +465,7 @@ $("passSet").onclick=async()=>{
   $("pass").value="";
   $("passMsg").textContent=r==="ok"?"設定できました。「今日のひとこと」に出ます。":r==="none"?"合言葉を保存しました。ひとことが届くと出ます。":"合言葉を保存しました。電波のよい所で開くと出ます。";
 };
-$("passDel").onclick=()=>{["word","box","stock"].forEach(k=>localStorage.removeItem("sorame."+k));forget();words();$("passMsg").textContent="ひとことを出さないようにしました。"};
+$("passDel").onclick=()=>{["word","box","in","stock"].forEach(k=>localStorage.removeItem("sorame."+k));forget();words();$("passMsg").textContent="ひとことを出さないようにしました。"};
 async function refresh(){
   if(busy)return;busy=true;if(!data)render();
   const c=new AbortController(),to=setTimeout(()=>c.abort(),12000);

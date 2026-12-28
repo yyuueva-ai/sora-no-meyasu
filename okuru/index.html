@@ -98,6 +98,11 @@ details{border-top:1px solid var(--line);margin-top:28px}summary{padding:14px 0;
       <div class="row"><button data-copy>合言葉をコピー</button><button id="freshOk">閉じる</button></div>
     </div>
 
+    <div id="ck" class="now" hidden>
+      <p>Claudeのチャットで話すだけで、ここと同じように送れます。準備はこのボタンを押すだけです。</p>
+      <div class="row"><button id="ckOn">Claudeから送れるようにする</button></div>
+    </div>
+
     <h2>いつの一言ですか</h2>
     <div class="seg" id="seg">
       <button data-d="0">今日<small></small></button><button data-d="1">明日<small></small></button><button data-d="s">作り置き<small>忘れた日用</small></button>
@@ -153,7 +158,8 @@ details{border-top:1px solid var(--line);margin-top:28px}summary{padding:14px 0;
       <summary>合言葉と設定</summary>
       <p class="note">相手のアプリの「ひとことの設定」に入れる合言葉です。</p>
       <div class="code" id="code"></div>
-      <div class="row"><button data-copy>合言葉をコピー</button><button id="newKey">GitHubの鍵を入れ直す</button><button id="gNew">Geminiの鍵を入れ直す</button></div>
+      <div class="row"><button data-copy>合言葉をコピー</button><button id="newKey">GitHubの鍵を入れ直す</button><button id="gNew">Geminiの鍵を入れ直す</button><button id="ckOff" hidden>Claudeから送るのをやめる</button></div>
+      <p class="note" id="ckNote" style="margin-top:14px" hidden>Claudeから送れる状態です。Claudeができるのは投稿を入れることだけで、ここにある投稿は読めません。</p>
       <p class="note" style="margin-top:14px">写真、声、文字は暗号化して送るので、合言葉がない人には見られません。送った日時と、消した投稿の暗号化されたデータは、GitHubの記録に残ります。30日より前の投稿は、月ごとに分けて残します。</p>
     </details>
   </div>
@@ -194,7 +200,26 @@ async function head(){
   return{c,tree,files:new Map(t.tree.filter(x=>x.type==="blob").map(x=>[x.path,x.sha]))}}
 const blob=async sha=>b64((await need(await api("blobs/"+sha))).content);
 const upload=async bytes=>(await need(await post("blobs",{content:u64(bytes),encoding:"base64"}))).sha;
-async function readRaw(h){h=h||await head();const f=h.files.get(BOX);return f?JSON.parse(td.decode(await blob(f))):null}
+/* Claudeから届いた投稿を、その日の投稿に重ねる。書かれていない所は元のまま残す */
+function applyOp(days,stock,o){
+  const ps=(Array.isArray(o.p)?o.p:[]).filter(q=>q&&/^[a-z0-9]{12}$/.test(q.id||""));
+  if(o.stock){if(o.id&&!stock.some(q=>q.id===o.id))stock.push({id:o.id,...(o.h?{h:o.h}:{}),t:o.t||"",a:null,...(ps.length?{p:ps}:{})});return}
+  if(!/^\d{4}-\d\d-\d\d$/.test(o.day||""))return;
+  const c=o.clear||[],x=c.includes("all")?{t:"",a:null}:{t:"",a:null,...(days[o.day]||{})};
+  if(c.includes("h"))delete x.h;if(c.includes("t"))x.t="";if(c.includes("a"))x.a=null;if(c.includes("p"))delete x.p;
+  if(Array.isArray(o.drop)&&x.p)x.p=x.p.filter((q,i)=>!o.drop.includes(i+1));
+  if(o.h)x.h=o.h;if(o.t)x.t=o.t;if(ps.length)x.p=[...(x.p||[]),...ps].slice(0,8);if(x.p&&!x.p.length)delete x.p;
+  if(x.t||x.a||x.p||x.h)days[o.day]=x;else delete days[o.day];
+}
+/* 受け口用の鍵で1件を開く。閉じる側（Claude）は公開鍵しか持たないので、中は読めない */
+async function openIn(jwk,e){
+  const C={name:"ECDH",namedCurve:"P-256"},priv=await crypto.subtle.importKey("jwk",jwk,C,false,["deriveBits"]),pub=await crypto.subtle.importKey("raw",b64(e.epk),C,false,[]);
+  const h=await crypto.subtle.importKey("raw",await crypto.subtle.deriveBits({name:"ECDH",public:pub},priv,256),"HKDF",false,["deriveKey"]);
+  const k=await crypto.subtle.deriveKey({name:"HKDF",hash:"SHA-256",salt:new Uint8Array(0),info:new TextEncoder().encode("sorame-in")},h,{name:"AES-GCM",length:256},false,["decrypt"]),a=b64(e.data);
+  return JSON.parse(new TextDecoder().decode(await crypto.subtle.decrypt({name:"AES-GCM",iv:a.slice(0,12)},k,a.slice(12))));
+}
+const INBOX="msg/in.json",PUB="msg/claude.pub.json";
+async function readRaw(h){h=h||await head();const f=h.files.get(BOX);return f?{...JSON.parse(td.decode(await blob(f))),h}:null}
 /* entries: [場所, 中身のsha。nullなら消す]。他の書き込みと重なったら false */
 async function commit(h,entries){
   const tree=entries.filter(([p,x])=>x||h.files.has(p)).map(([path,sha])=>({path,mode:"100644",type:"blob",sha}));
@@ -204,15 +229,18 @@ const unseal=async(k,a)=>new Uint8Array(await crypto.subtle.decrypt({name:"AES-G
 const wrap=async(salt,o)=>({v:1,salt,data:u64(await seal(te.encode(JSON.stringify(o))))});
 async function open_(raw){
   const k=await derive(ls.get("pass"),raw.salt);
-  try{const a=b64(raw.data),o=JSON.parse(td.decode(await crypto.subtle.decrypt({name:"AES-GCM",iv:a.slice(0,12)},k,a.slice(12))));key=k;return{salt:raw.salt,days:o.days||{},stock:o.stock||[],months:o.months||[]}}
+  try{const a=b64(raw.data),o=JSON.parse(td.decode(await crypto.subtle.decrypt({name:"AES-GCM",iv:a.slice(0,12)},k,a.slice(12))));key=k;var b={salt:raw.salt,days:o.days||{},stock:o.stock||[],months:o.months||[],ck:o.ck||null,left:[],seen:[],had:false}}
   catch(e){throw new Oops("合言葉が違うようです。")}
+  b.seen=all(b);const f=raw.h&&raw.h.files.get(INBOX);
+  if(f){b.had=true;for(const e of JSON.parse(td.decode(await blob(f))).e||[]){let o;try{o=await openIn(b.ck,e)}catch(x){b.left.push(e);continue}b.seen.push(...ids(o));applyOp(b.days,b.stock,o)}}
+  return b;
 }
 const ids=x=>[x.a,...(x.p||[]).map(q=>q.id)].filter(Boolean),all=b=>[...Object.values(b.days),...b.stock].flatMap(ids);
 /* 箱を読み直してから変更し、写真や声と一緒に1回で書き戻す。他の書き込みと重なったら読み直してやり直す */
 async function change(fn,extra=[]){
   const up=[];for(const[id,bytes]of extra)up.push([`msg/${id}.bin`,await upload(await seal(bytes))]);
   for(let n=0;n<4;n++){
-    const h=await head(),raw=await readRaw(h),b=raw?await open_(raw):{...box,days:{...box.days},stock:[...box.stock]},before=all(b);
+    const h=await head(),raw=await readRaw(h),b=raw?await open_(raw):{...box,days:{...box.days},stock:[...box.stock]},before=b.seen||all(b);
     fn(b);
     /* 30日より前の投稿は、月ごとの別ファイルへ移す。写真と声はそのまま残る */
     const lim=dayKey(-KEEP),old={},moved=[],put=[];for(const d of Object.keys(b.days))if(d<lim)(old[d.slice(0,7)]=old[d.slice(0,7)]||{})[d]=b.days[d];
@@ -222,7 +250,8 @@ async function change(fn,extra=[]){
       put.push([path,await upload(te.encode(JSON.stringify(await wrap(b.salt,{days:{...days,...old[m]}}))))]);
       for(const d of Object.keys(old[m])){moved.push(...ids(b.days[d]));delete b.days[d]}
       b.months=[...new Set([...(b.months||[]),m])].sort()}
-    const now=new Set([...all(b),...moved]),gone=before.filter(i=>!now.has(i)),file=await wrap(b.salt,{days:b.days,stock:b.stock,months:b.months||[]});
+    const now=new Set([...all(b),...moved]),gone=before.filter(i=>!now.has(i)),file=await wrap(b.salt,{days:b.days,stock:b.stock,months:b.months||[],...(b.ck?{ck:b.ck}:{})});
+    if(b.had)put.push([INBOX,b.left.length?await upload(te.encode(JSON.stringify({v:1,e:b.left}))):null]);if(b.pub!==undefined){put.push([PUB,b.pub?await upload(te.encode(JSON.stringify({v:1,jwk:b.pub}))):null]);delete b.pub}
     if(await commit(h,[...up,...put,[BOX,await upload(te.encode(JSON.stringify(file)))],...gone.map(i=>[`msg/${i}.bin`,null])])){box=b;return{data:file.data}}
     await new Promise(z=>setTimeout(z,700*(n+1)));
   }
@@ -235,8 +264,8 @@ const gist=x=>x.t||"（"+[(x.p||[]).length?`写真${x.p.length}枚`:"",x.a?"声"
 function draw(){
   document.querySelectorAll("#seg button").forEach(b=>{b.setAttribute("aria-pressed",b.dataset.d===dest);if(b.dataset.d!=="s")b.querySelector("small").textContent=md(dayKey(+b.dataset.d))});
   const x=dest==="s"?null:box.days[dayKey(+dest)];$("now").hidden=!x;
-  if(x){$("nowTitle").textContent=x.h||"";$("nowTitle").hidden=!x.h;$("nowText").textContent=gist(x);$("nowInfo").textContent=(also(x)?also(x)+"あり。":"")+"送り直すと入れ替わります。"}
-  $("send").textContent=dest==="s"?"作り置きに入れる":dest==="1"?"明日の一言として送る":"今日の一言として送る";
+  if(x){$("nowTitle").textContent=x.h||"";$("nowTitle").hidden=!x.h;$("nowText").textContent=gist(x);$("nowInfo").textContent=(also(x)?also(x)+"あり。":"")+"このあと送ると、この投稿に足します。文字と声は、新しく入れた方に変わります。"}
+  $("send").textContent=dest==="s"?"作り置きに入れる":dest==="1"?(x?"明日の投稿に足す":"明日の一言として送る"):x?"今日の投稿に足す":"今日の一言として送る";
   $("stockN").textContent=`${box.stock.length}個`;
   const ul=$("stock");ul.replaceChildren();
   box.stock.forEach(q=>{const li=document.createElement("li"),s=document.createElement("span"),b=document.createElement("button");
@@ -244,6 +273,7 @@ function draw(){
     s.append(gist(q)+(also(q)?`（${also(q)}あり）`:""));b.textContent="消す";b.disabled=busy;
     b.setAttribute("aria-label",`作り置き「${q.h||gist(q)}」を消す`);
     b.onclick=()=>remove(o=>{o.stock=o.stock.filter(z=>z.id!==q.id)},"作り置きを消しました。");li.append(s,b);ul.append(li)});
+  $("ck").hidden=!box.salt||!!box.ck;$("ckOff").hidden=$("ckNote").hidden=!box.ck;
   const p=ls.get("pass");if(p){$("code").textContent=$("codeNew").textContent=show(p)}
 }
 async function remove(fn,done){
@@ -268,13 +298,21 @@ $("send").onclick=async()=>{
   try{
     const AN="abcdefghijklmnopqrstuvwxyz0123456789",extra=[],a=clip?rnd(12,AN):null,p=pics.map(q=>({id:rnd(12,AN),w:q.w,h:q.h}));
     if(clip)extra.push([a,clip]);pics.forEach((q,i)=>extra.push([p[i].id,q.bytes]));
-    const it={...(h?{h}:{}),t,a,...(p.length?{p}:{})},sid=rnd(8,AN),r=await change(b=>{if(day)b.days[day]=it;else b.stock.push({id:sid,...it})},extra);
+    const it={...(h?{h}:{}),t,a,...(p.length?{p}:{})},sid=rnd(8,AN),r=await change(b=>{if(day){const x=b.days[day]||{},q=[...(x.p||[]),...p];if(q.length>8)throw new Oops(`写真は1日8枚までです。今は${(x.p||[]).length}枚入っています。`);b.days[day]={...(h||x.h?{h:h||x.h}:{}),t:t||x.t||"",a:a||x.a||null,...(q.length?{p:q}:{})}}else b.stock.push({id:sid,...it})},extra);
     $("text").value=$("title").value="";auto="";clear();pics.forEach(q=>URL.revokeObjectURL(q.url));pics=[];drawPics();
     say(day?"送れました。反映まで1〜数分かかります。":"作り置きに入れました。");lock(false);draw();if(day)arrived(r.data);return;
   }catch(e){say(e instanceof Oops?e.message:"送れませんでした。もう一度お試しください。",true)}
   lock(false);draw();
 };
 $("seg").onclick=e=>{const b=e.target.closest("button");if(b&&!busy){dest=b.dataset.d;draw()}};
+$("ckOn").onclick=async()=>{
+  if(busy)return;lock(true);$("ckOn").disabled=true;say("");$("ckOn").textContent="準備しています";
+  try{const k=await crypto.subtle.generateKey({name:"ECDH",namedCurve:"P-256"},true,["deriveBits"]),pub=await crypto.subtle.exportKey("jwk",k.publicKey),prv=await crypto.subtle.exportKey("jwk",k.privateKey),
+      pick=j=>({kty:j.kty,crv:j.crv,x:j.x,y:j.y,...(j.d?{d:j.d}:{})});
+    await change(b=>{if(b.ck)return;b.ck=pick(prv);b.pub=pick(pub)});say("Claudeから送れるようになりました。チャットで「準備できた」と伝えてください。")}
+  catch(e){say(e instanceof Oops?e.message:"準備できませんでした。もう一度お試しください。",true)}
+  $("ckOn").disabled=false;$("ckOn").textContent="Claudeから送れるようにする";lock(false);draw();$("msg").scrollIntoView({block:"center"})};
+$("ckOff").onclick=()=>remove(b=>{b.ck=null;b.pub=null},"Claudeからは送れないようにしました。");
 $("nowDel").onclick=()=>{const d=dayKey(+dest);remove(b=>{delete b.days[d]},"消しました。")};
 
 /* 写真。描き直して小さくするので、撮影場所などの情報は残らない */
