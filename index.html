@@ -456,7 +456,7 @@ async function words(){
     o.days=o.days||{};o.stock=o.stock||[];for(const e of(q&&q.e)||[])try{applyOp(o.days,o.stock,await openIn(o.ck,e))}catch(x){}
     if(run!==wordRun||!store.get("sorame.word",null))return""}
   store.set("sorame.word",w);wkey=key;box_=o;
-  const{x,k:nk}=pickWord(o);nowK=nk;$("wordH").textContent=(!nk||nk===dayKey(0)?"今日":nk===dayKey(-1)?"昨日":label(nk))+"のひとこと";
+  const{x,k:nk}=pickWord(o);nowK=nk;$("wordH").textContent=(!nk?"":nk===dayKey(0)?"今日の":nk===dayKey(-1)?"昨日の":label(nk)+"の")+"ひとこと";
   const past=Object.keys(o.days||{}).some(k=>k<dayKey(0)&&k!==nk)||(o.months||[]).length>0,sig=x?dayKey(0)+JSON.stringify(x):"";
   $("wordBox").hidden=!x&&!past;$("wordNow").hidden=!x;$("pastOpen").hidden=!past;if(!past)$("past").hidden=true;
   if(sig!==shown){shown=sig;stopVoice();$("post").replaceChildren();if(x)$("post").append(card(x))}
